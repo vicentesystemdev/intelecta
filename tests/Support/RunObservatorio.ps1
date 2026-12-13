@@ -1,9 +1,8 @@
 param([switch]$Regresiones, [string]$Filtro, [switch]$Compilar, [string]$Custodia, [string]$Etiqueta = 'ejecucion')
 $ErrorActionPreference = 'Stop'
 $env:GIT_OPTIONAL_LOCKS = '0'
-function Read-ObservatorioGit {
-    $gitArguments = @($args)
-    try { $output = @(& git @gitArguments 2>&1) }
+function Read-ObservatorioGit([string[]]$Arguments) {
+    try { $output = @(& git @Arguments 2>&1) }
     catch { throw 'STOP: no se puede acreditar identidad/estado Git.' }
     if ($LASTEXITCODE -ne 0) { throw 'STOP: Git no acredita identidad/estado.' }
     return $output
