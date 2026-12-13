@@ -2,7 +2,7 @@ param([string]$Custodia, [string]$Caso, [string]$Directorio)
 $ErrorActionPreference = 'Stop'
 $env:GIT_OPTIONAL_LOCKS = '0'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$realGit = (Get-Command git -CommandType Application).Source
+$realGit = @(Get-Command git -CommandType Application)[0].Source
 $shell = (Get-Process -Id $PID).Path
 $runner = Join-Path $PSScriptRoot 'RunObservatorio.ps1'
 
