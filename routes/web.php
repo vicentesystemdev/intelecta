@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\BitacoraSistemaController;
 use App\Http\Controllers\Admin\RolPermisoController;
 use App\Http\Controllers\Admin\UsuarioController;
 use App\Http\Controllers\AreaConocimientoController;
+use App\Http\Controllers\Analisis\ObservatorioController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Estudiante\SeguimientoAcademicoController;
 use App\Http\Controllers\EvaluacionAplicadaController;
@@ -348,6 +349,10 @@ Route::middleware('auth')->group(function () {
             });
 
             Route::prefix('analisis')->group(function () {
+                Route::get('/observatorio', ObservatorioController::class)
+                    ->middleware('permission:asistencia.ver|resultados.ver')
+                    ->name('admin.analisis.observatorio');
+
                 Route::get('/learning-analytics', function () {
                     return Inertia::render('Analisis/LearningAnalytics');
                 })->middleware('permission:learning_analytics.ver')->name('admin.analisis.learning-analytics');
