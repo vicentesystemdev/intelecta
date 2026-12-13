@@ -5,7 +5,9 @@ import { BarChart3, CalendarCheck2, LockKeyhole } from 'lucide-react';
 
 const empty = 'Sin registros suficientes para calcular';
 const number = (value) => new Intl.NumberFormat('es-BO', { maximumFractionDigits: 2 }).format(value);
-const percentage = (indicator) => indicator.valor === null ? empty : `${number(indicator.valor)} %`;
+const percentage = (indicator) => indicator.estado === 'PUBLICACION_RESTRINGIDA'
+    ? 'Publicación restringida'
+    : indicator.valor === null ? empty : `${number(indicator.valor)} %`;
 const inputClass = 'mt-1 w-full rounded-lg border-brand-border bg-brand-card text-sm text-text-main';
 
 function Details({ indicator }) {
@@ -77,7 +79,7 @@ export default function Observatorio({ secciones, permisos, filtros, opciones, p
                     <label className="text-sm text-text-main">Grupo<select className={inputClass} value={form.id_grupo} onChange={(e) => update('id_grupo', e.target.value)}><option value="">Todos los autorizados</option>{groups.map((g) => <option key={g.id_grupo} value={g.id_grupo}>{g.nombre_grupo}</option>)}</select></label>
                     <label className="text-sm text-text-main">Fecha inicial<input className={inputClass} type="date" value={form.fecha_inicio} onChange={(e) => update('fecha_inicio', e.target.value)} /></label>
                     <label className="text-sm text-text-main">Fecha final<input className={inputClass} type="date" min={form.fecha_inicio || undefined} value={form.fecha_fin} onChange={(e) => update('fecha_fin', e.target.value)} /></label>
-                    {permisos.rendimiento && <label className="text-sm text-text-main">Materia · solo rendimiento<select className={inputClass} value={form.id_mat} onChange={(e) => update('id_mat', e.target.value)}><option value="">Todas las autorizadas</option>{opciones.materias.map((m) => <option key={m.id_mat} value={m.id_mat}>{m.nombre_mat}</option>)}</select></label>}
+                    {permisos.rendimiento && <label className="text-sm text-text-main">Materias con rendimiento elegible<select className={inputClass} disabled={!publicacion.prueba_sintetica} value={form.id_mat} onChange={(e) => update('id_mat', e.target.value)}><option value="">{publicacion.prueba_sintetica ? 'Todas las autorizadas' : 'Publicación restringida'}</option>{opciones.materias.map((m) => <option key={m.id_mat} value={m.id_mat}>{m.nombre_mat}</option>)}</select></label>}
                 </div>
                 <button disabled={loading} className="mt-4 rounded-lg bg-brand-primary px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">{loading ? 'Consultando…' : 'Aplicar filtros'}</button>
             </form>
@@ -96,7 +98,7 @@ export default function Observatorio({ secciones, permisos, filtros, opciones, p
                         <h3 className="font-bold text-text-main">{subject.materia}</h3><p className="mt-2 text-xl font-bold text-text-main">{percentage(subject)}</p>
                         <p className="mt-2 text-sm text-text-muted">Obtenido: {number(subject.puntaje_obtenido)} · Máximo: {number(subject.puntaje_maximo)}</p>
                         <Coverage indicator={subject} /><Details indicator={subject} />
-                    </article>)}</div> : <p className="mt-5 rounded-xl bg-brand-bg p-5 text-text-muted">{empty}</p>}
+                    </article>)}</div> : <p className="mt-5 rounded-xl bg-brand-bg p-5 text-text-muted">{performance.estado === 'PUBLICACION_RESTRINGIDA' ? 'Publicación restringida. No se consultaron resultados académicos.' : empty}</p>}
                     <Coverage indicator={performance} /><Details indicator={performance} />
                 </section>}
             </div>

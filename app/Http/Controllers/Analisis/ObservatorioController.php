@@ -15,6 +15,7 @@ class ObservatorioController extends Controller
     public function __invoke(FiltroObservatorioRequest $request, IndicadorSeguimientoService $asistencia, RendimientoMateriaService $rendimiento): Response
     {
         $access = $request->secciones();
+        $fixtures = IndicadorData::permiteFixtures();
         $filters = array_filter($request->validated(), fn ($value) => $value !== null && $value !== '');
         $sections = [];
         if ($access['asistencia']) {
@@ -28,12 +29,12 @@ class ObservatorioController extends Controller
             'secciones' => $sections, 'permisos' => $access, 'filtros' => $filters,
             'opciones' => [
                 ...$request->opcionesAcademicas(),
-                ...($access['rendimiento'] ? ['materias' => $rendimiento->materiasDisponibles($request->user(), $filters)] : []),
+                ...($access['rendimiento'] ? ['materias' => $fixtures ? $rendimiento->materiasDisponibles($request->user(), $filters) : []] : []),
             ],
             'publicacion' => [
                 'estado' => 'PUBLICACION_RESTRINGIDA', 'permitida' => false,
                 'mensaje' => 'Publicación institucional bloqueada: Dirección 00 debe aprobar el umbral y la política estadística.',
-                'prueba_sintetica' => IndicadorData::permiteFixtures(),
+                'prueba_sintetica' => $fixtures,
             ],
             'zona_horaria' => 'America/La_Paz',
         ]);

@@ -5,6 +5,7 @@ namespace App\Http\Requests\Analisis;
 use App\Domains\Academico\Models\GrupoAcademico;
 use App\Domains\Academico\Models\ProgramaAcademico;
 use App\Domains\Academico\Services\AmbitoDocenteService;
+use App\Domains\LearningAnalytics\DTOs\IndicadorData;
 use App\Domains\LearningAnalytics\Services\RendimientoMateriaService;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -35,7 +36,8 @@ class FiltroObservatorioRequest extends FormRequest
         return [
             'id_prog' => ['nullable', 'integer', 'min:1', Rule::exists('programas_academicos', 'id_prog')->whereNull('deleted_at')],
             'id_grupo' => ['nullable', 'integer', 'min:1', Rule::exists('grupos_academicos', 'id_grupo')->whereNull('deleted_at')],
-            'id_mat' => ['nullable', 'integer', 'min:1', 'exists:materias,id_mat'],
+            // While restricted, even existence checks must not depend on performance.
+            'id_mat' => ['nullable', 'integer', 'min:1', Rule::when(IndicadorData::permiteFixtures(), 'exists:materias,id_mat')],
             'fecha_inicio' => ['nullable', 'date_format:Y-m-d'],
             'fecha_fin' => ['nullable', 'date_format:Y-m-d', Rule::when($this->filled('fecha_inicio'), 'after_or_equal:fecha_inicio')],
         ];
@@ -49,6 +51,11 @@ class FiltroObservatorioRequest extends FormRequest
             }
             if ($validator->errors()->isNotEmpty()) {
                 return;
+            }
+            // No independently scoped subject catalogue is accredited here. Reject
+            // every well-formed subject filter identically, including nonexistent IDs.
+            if ($this->filled('id_mat') && ! IndicadorData::permiteFixtures()) {
+                abort(403);
             }
             $ambito = app(AmbitoDocenteService::class);
             foreach ($this->secciones() as $section => $enabled) {
@@ -69,8 +76,12 @@ class FiltroObservatorioRequest extends FormRequest
             }
             if ($this->filled('id_mat')) {
                 abort_unless($this->secciones()['rendimiento'], 403);
-                abort_unless(app(RendimientoMateriaService::class)->materiasDisponibles($this->user(), $this->only('id_prog', 'id_grupo', 'fecha_inicio', 'fecha_fin'))
-                    ->contains('id_mat', (int) $this->id_mat), 403);
+                // An administrative capability accredits the independent catalogue;
+                // a restricted teacher may use only subjects with eligible fixtures.
+                if (! $ambito->esGlobal($this->user(), 'resultados.ver')) {
+                    abort_unless(app(RendimientoMateriaService::class)->materiasDisponibles($this->user(), $this->only('id_prog', 'id_grupo', 'fecha_inicio', 'fecha_fin'))
+                        ->contains('id_mat', (int) $this->id_mat), 403);
+                }
             }
         });
     }

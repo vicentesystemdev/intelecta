@@ -2,9 +2,7 @@
 
 namespace App\Domains\LearningAnalytics\Services;
 
-use App\Domains\Academico\Models\GrupoAcademico;
 use App\Domains\Academico\Services\AmbitoDocenteService;
-use App\Domains\Evaluaciones\Models\Materia;
 use App\Domains\LearningAnalytics\DTOs\IndicadorData;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Models\User;
@@ -43,11 +41,11 @@ class RendimientoMateriaService
             $q->where('s.id_prog', $filters['id_prog']);
         }
         if (! empty($filters['id_grupo'])) {
-            $programId = GrupoAcademico::whereKey($filters['id_grupo'])->value('id_prog');
-            $q->where(function ($scope) use ($filters, $programId) {
-                $scope->where('s.id_grupo', $filters['id_grupo'])
-                    ->orWhere(fn ($unknown) => $unknown->whereNull('s.id_grupo')->where('s.id_prog', $programId));
-            });
+            // Membership belongs to the initial universe, including exclusions/options.
+            // A program-wide evaluation cannot be attributed to a particular group.
+            $q->where('s.id_grupo', $filters['id_grupo'])
+                ->whereNotNull('g.id_grupo')->whereNotNull('pr.id_prog')
+                ->whereColumn('g.id_prog', 's.id_prog');
         }
         // Laravel persists application timestamps in UTC. Civil days are half-open UTC intervals.
         if (! empty($filters['fecha_inicio'])) {
@@ -65,13 +63,16 @@ class RendimientoMateriaService
 
     public function materiasDisponibles(User $user, array $filters): Collection
     {
-        if ($this->ambito->esGlobal($user, 'resultados.ver') && $user->can('resultados.ver')) {
-            return Materia::orderBy('nombre_mat')->get(['id_mat', 'nombre_mat']);
+        abort_unless($user->can('resultados.ver') && ($this->ambito->esGlobal($user, 'resultados.ver')
+            || $this->ambito->esDocenteRestringido($user, 'resultados.ver')), 403);
+        if (! IndicadorData::permiteFixtures()) {
+            return collect();
         }
         unset($filters['id_mat']);
 
-        return $this->candidatos($user, $filters)->whereNotNull('m.id_mat')
-            ->select('m.id_mat', 'm.nombre_mat')->distinct()->orderBy('m.nombre_mat')->get();
+        return DB::query()->fromSub($this->clasificados($user, $filters), 'c')
+            ->where('motivo', 'ELEGIBLE')->select('id_mat', 'nombre_mat')
+            ->distinct()->orderBy('nombre_mat')->get();
     }
 
     public function calcular(User $user, array $filters): array
@@ -83,27 +84,13 @@ class RendimientoMateriaService
         $warnings = [
             'H01/H04: la materia procede de relaciones actuales del banco; no acredita reconstrucción histórica certificada.',
             'Solo se atribuye contexto mediante el simulacro vinculado; no se infiere desde inscripciones.',
-            'Los filtros solo cuentan candidatos atribuibles al ámbito y período solicitados. Los registros sin vínculo o fecha que permita atribuirlos quedan fuera de esa cobertura; no se revelan recuentos de otros ámbitos.',
+            'Los filtros solo cuentan candidatos atribuibles al ámbito y período solicitados. Un filtro de grupo exige grupo explícito, no archivado y coherente con el programa; las evaluaciones programáticas sin grupo quedan fuera de todos sus recuentos y opciones.',
         ];
         if (! IndicadorData::permiteFixtures()) {
             return (new IndicadorData(null, 'PUBLICACION_RESTRINGIDA', 0, $source, $formula, $filters,
                 ['materias' => []], $warnings))->toArray();
         }
-        $groupCondition = ! empty($filters['id_grupo']) ? ' OR s.id_grupo IS NULL' : '';
-        $reason = "CASE
-            WHEN e.estado_eval_apl <> 'finalizada' THEN 'EVALUACION_NO_FINALIZADA'
-            WHEN e.fecha_fin_eval_apl IS NULL THEN 'FECHA_FINALIZACION_AUSENTE'
-            WHEN s.id_sim IS NULL OR pr.id_prog IS NULL
-                OR (s.id_grupo IS NOT NULL AND (g.id_grupo IS NULL OR g.id_prog <> s.id_prog)) $groupCondition
-                THEN 'CONTEXTO_NO_VERIFICABLE'
-            WHEN m.id_mat IS NULL THEN 'RELACION_NO_VERIFICABLE'
-            WHEN r.puntaje_maximo_resp IS NULL OR r.puntaje_maximo_resp <= 0 THEN 'DENOMINADOR_INVALIDO'
-            WHEN r.puntaje_obtenido_resp IS NULL OR r.puntaje_obtenido_resp < 0
-                OR r.puntaje_obtenido_resp > r.puntaje_maximo_resp THEN 'PUNTAJE_INVALIDO'
-            ELSE 'ELEGIBLE' END";
-        $classified = $this->candidatos($user, $filters)->select([
-            'r.id_resp_eval', 'r.id_eval_apl', 'r.puntaje_obtenido_resp', 'r.puntaje_maximo_resp', 'm.id_mat', 'm.nombre_mat',
-        ])->selectRaw("$reason AS motivo");
+        $classified = $this->clasificados($user, $filters);
         // One mutually exclusive reason per response makes candidate = eligible + excluded auditable.
         $rows = DB::query()->fromSub($classified, 'c')
             ->select('id_mat', 'nombre_mat', 'motivo')
@@ -144,5 +131,24 @@ class RendimientoMateriaService
             'evaluaciones_distintas' => $evaluationCount,
             'cobertura' => 'Universo de respuestas dentro del ámbito autorizado. Una evaluación puede aportar a varias materias; sus recuentos no se suman entre materias.',
         ], $warnings))->toArray();
+    }
+
+    private function clasificados(User $user, array $filters): Builder
+    {
+        $reason = "CASE
+            WHEN e.estado_eval_apl <> 'finalizada' THEN 'EVALUACION_NO_FINALIZADA'
+            WHEN e.fecha_fin_eval_apl IS NULL THEN 'FECHA_FINALIZACION_AUSENTE'
+            WHEN s.id_sim IS NULL OR pr.id_prog IS NULL
+                OR (s.id_grupo IS NOT NULL AND (g.id_grupo IS NULL OR g.id_prog <> s.id_prog))
+                THEN 'CONTEXTO_NO_VERIFICABLE'
+            WHEN m.id_mat IS NULL THEN 'RELACION_NO_VERIFICABLE'
+            WHEN r.puntaje_maximo_resp IS NULL OR r.puntaje_maximo_resp <= 0 THEN 'DENOMINADOR_INVALIDO'
+            WHEN r.puntaje_obtenido_resp IS NULL OR r.puntaje_obtenido_resp < 0
+                OR r.puntaje_obtenido_resp > r.puntaje_maximo_resp THEN 'PUNTAJE_INVALIDO'
+            ELSE 'ELEGIBLE' END";
+
+        return $this->candidatos($user, $filters)->select([
+            'r.id_resp_eval', 'r.id_eval_apl', 'r.puntaje_obtenido_resp', 'r.puntaje_maximo_resp', 'm.id_mat', 'm.nombre_mat',
+        ])->selectRaw("$reason AS motivo");
     }
 }
