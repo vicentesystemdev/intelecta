@@ -169,7 +169,10 @@ class ObservatorioAmbitoDocenteTest extends ObservatorioTestCase
             // An unauthorized pair must not reach compatibility validation.
             $denied[] = ['id_prog' => $this->otherGroup->id_prog, 'id_grupo' => $this->group->id_grupo];
         }
-        foreach ([[], ['Accept' => 'application/json'], ['X-Inertia' => 'true', 'X-Requested-With' => 'XMLHttpRequest']] as $headers) {
+        // A current Inertia client sends the asset version; omitting it tests
+        // the framework's 409 reload protocol instead of resource authorization.
+        $version = app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request()) ?? '';
+        foreach ([[], ['Accept' => 'application/json'], ['X-Inertia' => 'true', 'X-Inertia-Version' => $version, 'X-Requested-With' => 'XMLHttpRequest']] as $headers) {
             $body = null;
             foreach ($denied as $filters) {
                 $response = $this->observedGet($filters, $headers)->assertForbidden();
