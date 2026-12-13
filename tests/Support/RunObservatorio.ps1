@@ -38,7 +38,7 @@ $code = @(git ls-files | Sort-Object | ForEach-Object { [pscustomobject]@{path=$
 $status = @(git status --porcelain=v1 -uall)
 $head = git rev-parse HEAD
 $patch = @(git diff --binary --no-ext-diff --no-textconv HEAD)
-$patch | Set-Content -LiteralPath (Join-Path $directory 'tested-code.patch') -Encoding utf8
+[IO.File]::WriteAllText((Join-Path $directory 'tested-code.patch'), ($patch -join "`n"), [Text.UTF8Encoding]::new($false))
 $versions = [ordered]@{php=(& $phpPath @phpOptions -r 'echo PHP_VERSION;');phpunit=(& $phpPath @phpOptions vendor/phpunit/phpunit/phpunit --version)}
 $arguments = @('vendor/phpunit/phpunit/phpunit', '--bootstrap', 'tests/Support/observatorio-bootstrap.php', '--do-not-cache-result', '--testdox', '--log-junit', (Join-Path $directory 'results.xml'))
 if ($Regresiones) { $arguments += @('tests/Feature/Academico/AmbitoDocenteTest.php', 'tests/Feature/Seguridad/RbacGovernanceTest.php') }
