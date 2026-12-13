@@ -13,8 +13,12 @@ use App\Domains\Evaluaciones\Models\Materia;
 use App\Domains\Evaluaciones\Models\Pregunta;
 use App\Domains\Evaluaciones\Models\Tema;
 use App\Domains\Institucional\Models\PersonalInstitucional;
+use App\Domains\LearningAnalytics\Services\IndicadorSeguimientoService;
+use App\Domains\LearningAnalytics\Services\RendimientoMateriaService;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Tests\Support\ObservatorioTestCase;
 
@@ -107,5 +111,132 @@ class ObservatorioAmbitoDocenteTest extends ObservatorioTestCase
             ->where('secciones.rendimiento.candidatos', 2)
             ->has('opciones.grupos', 1));
         $this->get($this->url(['id_grupo' => $this->otherGroup->id_grupo]))->assertForbidden();
+    }
+
+    public static function blockedRoles(): array
+    {
+        return ['administrador' => ['admin'], 'docente' => ['teacher'], 'mixto' => ['mixed'], 'solo asistencia' => ['attendance'], 'solo resultados' => ['results']];
+    }
+
+    private function restrictedActor(string $mode): void
+    {
+        $actor = $mode === 'admin' ? $this->admin : $this->teacher;
+        if ($mode === 'mixed') {
+            Role::findByName('Administrador')->syncPermissions(['resultados.ver']);
+            $actor->assignRole('Administrador');
+        }
+        if (in_array($mode, ['attendance', 'results'], true)) {
+            Role::findByName('Docente')->syncPermissions([$mode === 'attendance' ? 'asistencia.ver' : 'resultados.ver']);
+        }
+        $actor->unsetRelation('roles')->unsetRelation('permissions');
+        $this->actingAs($actor);
+        config(['observatorio.fixtures_sinteticos' => false]);
+    }
+
+    #[DataProvider('blockedRoles')]
+    public function test_obs_r01_blocked_roles_never_query_or_expose_academic_sources(string $mode): void
+    {
+        $this->restrictedActor($mode);
+        $this->assertNoAcademicSourceQueries()->assertOk()->assertInertia(function (Assert $page) use ($mode) {
+            $page->where('publicacion.prueba_sintetica', false)->where('publicacion.permitida', false);
+            if ($mode !== 'attendance') {
+                $page->where('secciones.rendimiento.estado', 'PUBLICACION_RESTRINGIDA')
+                    ->where('secciones.rendimiento.valor', null)->has('secciones.rendimiento.materias', 0)
+                    ->missing('secciones.rendimiento.candidatos')->missing('secciones.rendimiento.excluidos')
+                    ->has('opciones.materias', 0);
+            } else {
+                $page->missing('secciones.rendimiento')->missing('opciones.materias');
+            }
+            if ($mode !== 'results') {
+                $page->where('secciones.asistencia.estado', 'PUBLICACION_RESTRINGIDA')
+                    ->where('secciones.asistencia.valor', null)->missing('secciones.asistencia.candidatos');
+            } else {
+                $page->missing('secciones.asistencia');
+            }
+        });
+    }
+
+    #[DataProvider('blockedRoles')]
+    public function test_obs_r01_subject_filters_do_not_reveal_existing_foreign_ineligible_or_missing_results(string $mode): void
+    {
+        [$ineligibleSubject, $question] = $this->syntheticQuestion('OBS-INELIGIBLE');
+        $this->answer(1, 2, ['estado_eval_apl' => 'en_progreso'], ['id_preg' => $question->id_preg]);
+        $this->restrictedActor($mode);
+        $body = null;
+        foreach ([$this->subject->id_mat, $this->otherSubject->id_mat, $ineligibleSubject->id_mat, 999999] as $subjectId) {
+            $response = $this->assertNoAcademicSourceQueries(['id_mat' => $subjectId])->assertForbidden();
+            $body ??= $response->getContent();
+            $this->assertSame($body, $response->getContent());
+            $this->assertStringNotContainsString($ineligibleSubject->nombre_mat, $response->getContent());
+            $this->assertStringNotContainsString($this->otherSubject->nombre_mat, $response->getContent());
+        }
+    }
+
+    public function test_obs_r01_invalid_subject_format_returns_422_without_prohibited_queries(): void
+    {
+        $this->restrictedActor('teacher');
+        foreach (['texto', ['1'], -1] as $subjectId) {
+            $this->assertNoAcademicSourceQueries(['id_mat' => $subjectId])->assertStatus(422)->assertJsonValidationErrors('id_mat');
+        }
+    }
+
+    public static function syntheticActors(): array
+    {
+        return ['administrador' => [true], 'docente' => [false]];
+    }
+
+    #[DataProvider('syntheticActors')]
+    public function test_obs_r01_subject_options_only_use_finalized_eligible_scoped_responses(bool $administrator): void
+    {
+        foreach ([
+            'OBS-UNFIN' => [1, 2, ['estado_eval_apl' => 'en_progreso']],
+            'OBS-ZERO' => [0, 0, []],
+            'OBS-NOCTX' => [1, 2, ['id_sim' => null]],
+            'OBS-SCORE' => [3, 2, []],
+            'OBS-LATE' => [1, 2, ['fecha_fin_eval_apl' => '2026-12-13 04:00:00']],
+        ] as $code => [$score, $max, $evaluation]) {
+            [, $question] = $this->syntheticQuestion($code);
+            $this->answer($score, $max, $evaluation, ['id_preg' => $question->id_preg]);
+        }
+        [$unclassified, $question] = $this->syntheticQuestion('OBS-NOTAX');
+        $this->answer(1, 2, [], ['id_preg' => $question->id_preg]);
+        AreaConocimiento::where('id_mat', $unclassified->id_mat)->update(['id_mat' => null]);
+        $this->actingAs($administrator ? $this->admin : $this->teacher);
+        $this->observedGet(['id_grupo' => $this->group->id_grupo, 'fecha_inicio' => '2026-12-12', 'fecha_fin' => '2026-12-12'])->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('opciones.materias', 1)->where('opciones.materias.0.id_mat', $this->subject->id_mat));
+    }
+
+    public function test_obs_r01_direct_services_fail_closed_before_academic_queries(): void
+    {
+        $this->restrictedActor('teacher');
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $service = app(RendimientoMateriaService::class);
+        $this->assertCount(0, $service->materiasDisponibles($this->teacher, []));
+        $this->assertSame('PUBLICACION_RESTRINGIDA', $service->calcular($this->teacher, [])['estado']);
+        $this->assertSame('PUBLICACION_RESTRINGIDA', app(IndicadorSeguimientoService::class)->calcular($this->teacher, [])['estado']);
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $sql = implode(' ', array_column($queries, 'query'));
+        foreach (['respuestas_evaluacion', 'evaluaciones_aplicadas', 'asistencias_academicas', 'materias'] as $table) {
+            $this->assertStringNotContainsString($table, $sql);
+        }
+    }
+
+    public function test_obs_r02_teacher_program_only_evaluation_never_enters_group_counts_or_options(): void
+    {
+        [$programSubject, $question] = $this->syntheticQuestion('OBS-TEACH-PROG');
+        $sim = $this->simulation->replicate();
+        $sim->fill(['id_grupo' => null])->save();
+        $this->answer(1, 2, ['id_sim' => $sim->id_sim], ['id_preg' => $question->id_preg]);
+        $this->observedGet(['id_grupo' => $this->group->id_grupo])->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('secciones.rendimiento.candidatos', 1)->where('secciones.rendimiento.elegibles', 1)
+            ->where('secciones.rendimiento.excluidos', 0)->has('secciones.rendimiento.motivos_exclusion', 0)
+            ->where('secciones.rendimiento.evaluaciones_distintas', 1)->has('opciones.materias', 1)
+            ->where('opciones.materias.0.id_mat', $this->subject->id_mat));
+        $this->observedGet(['id_prog' => $this->program->id_prog])->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('secciones.rendimiento.candidatos', 2)->where('secciones.rendimiento.elegibles', 2)
+            ->where('secciones.rendimiento.excluidos', 0)->where('secciones.rendimiento.evaluaciones_distintas', 2)->has('opciones.materias', 2));
+        $this->observedGet(['id_grupo' => $this->otherGroup->id_grupo])->assertForbidden();
     }
 }

@@ -18,11 +18,14 @@ use App\Domains\Resultados\Models\RespuestaEvaluacion;
 use App\Domains\Seguridad\Support\MatrizRbac;
 use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Bootstrap\LoadConfiguration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Testing\TestResponse;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -125,5 +128,59 @@ abstract class ObservatorioTestCase extends TestCase
     protected function url(array $filters = []): string
     {
         return route('admin.analisis.observatorio', $filters);
+    }
+
+    protected function observedGet(array $filters = []): TestResponse
+    {
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        try {
+            $response = $this->get($this->url($filters));
+            $queries = DB::getQueryLog();
+        } finally {
+            DB::disableQueryLog();
+        }
+        $page = $response->original instanceof View
+            ? ($response->original->getData()['page'] ?? null) : null;
+        $record = [
+            'test' => static::class.'::'.$this->name(), 'status' => $response->status(),
+            'request_filters' => $filters, 'sql' => $queries,
+            // Auth/session data are unrelated to this audit and intentionally omitted.
+            'http' => $response->status() === 422 ? $response->json() : ($page ? [
+                'component' => $page['component'] ?? null,
+                'props' => array_intersect_key($page['props'] ?? [], array_flip(['secciones', 'opciones', 'permisos', 'filtros', 'publicacion'])),
+            ] : ['body' => $response->getContent()]),
+        ];
+        if ($directory = getenv('OBS_EVIDENCE_DIR')) {
+            $directory = realpath($directory);
+            $allowed = realpath(storage_path('logs/observatorio-v02'));
+            if (! $directory || ! $allowed || ! str_starts_with($directory, $allowed.DIRECTORY_SEPARATOR)) {
+                throw new \RuntimeException('STOP: destino de evidencia fuera del directorio de pruebas.');
+            }
+            file_put_contents($directory.'/sql-http.jsonl', json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
+        }
+
+        return $response;
+    }
+
+    protected function assertNoAcademicSourceQueries(array $filters = []): TestResponse
+    {
+        $response = $this->observedGet($filters);
+        $sql = strtolower(implode(' ', array_column(DB::getQueryLog(), 'query')));
+        foreach (['respuestas_evaluacion', 'evaluaciones_aplicadas', 'rendimientos_postulante', 'asistencias_academicas', 'simulacros_programados', 'preguntas', 'temas', 'areas_conocimiento'] as $table) {
+            $this->assertStringNotContainsString($table, $sql, 'Fuente académica consultada con publicación bloqueada: '.$table);
+        }
+
+        return $response;
+    }
+
+    protected function syntheticQuestion(string $code): array
+    {
+        $subject = Materia::create(['codigo_mat' => $code, 'nombre_mat' => 'SINTETICO '.$code]);
+        $area = AreaConocimiento::create(['id_mat' => $subject->id_mat, 'nombre_area' => 'SINTETICO Área '.$code]);
+        $topic = Tema::create(['id_area' => $area->id_area, 'nombre_tem' => 'SINTETICO Tema '.$code]);
+        $question = Pregunta::create(['id_tem' => $topic->id_tem, 'enunciado_preg' => 'SINTETICO Pregunta '.$code]);
+
+        return [$subject, $question];
     }
 }

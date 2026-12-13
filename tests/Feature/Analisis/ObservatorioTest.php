@@ -11,6 +11,7 @@ use App\Domains\Evaluaciones\Models\Materia;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Evaluaciones\Models\Pregunta;
 use App\Domains\Evaluaciones\Models\Tema;
+use App\Domains\LearningAnalytics\Services\RendimientoMateriaService;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Domains\Resultados\Models\RespuestaEvaluacion;
 use App\Models\User;
@@ -157,11 +158,15 @@ class ObservatorioTest extends ObservatorioTestCase
     {
         $this->simulation->update(['id_grupo' => null]);
         $this->answer();
-        $this->get($this->url(['id_grupo' => $this->group->id_grupo]))->assertInertia(fn (Assert $page) => $page
-            ->where('secciones.rendimiento.elegibles', 0)
-            ->where('secciones.rendimiento.motivos_exclusion.CONTEXTO_NO_VERIFICABLE', 1));
-        $this->get($this->url(['id_prog' => $this->program->id_prog]))->assertInertia(fn (Assert $page) => $page
-            ->where('secciones.rendimiento.elegibles', 1));
+        $this->observedGet(['id_grupo' => $this->group->id_grupo])->assertInertia(fn (Assert $page) => $page
+            ->where('secciones.rendimiento.candidatos', 0)->where('secciones.rendimiento.elegibles', 0)
+            ->where('secciones.rendimiento.excluidos', 0)->where('secciones.rendimiento.evaluaciones_distintas', 0)
+            ->has('secciones.rendimiento.motivos_exclusion', 0)->has('secciones.rendimiento.materias', 0)
+            ->has('opciones.materias', 0));
+        $this->observedGet(['id_prog' => $this->program->id_prog])->assertInertia(fn (Assert $page) => $page
+            ->where('secciones.rendimiento.candidatos', 1)->where('secciones.rendimiento.elegibles', 1)
+            ->where('secciones.rendimiento.excluidos', 0)->where('secciones.rendimiento.evaluaciones_distintas', 1)
+            ->has('opciones.materias', 1));
     }
 
     public function test_missing_simulation_is_never_inferred_from_latest_enrollment(): void
@@ -277,18 +282,13 @@ class ObservatorioTest extends ObservatorioTestCase
         $this->attendance();
         $this->answer(13, 20);
         config(['observatorio.fixtures_sinteticos' => false]);
-        DB::enableQueryLog();
-        DB::flushQueryLog();
-        $this->get($this->url())->assertInertia(fn (Assert $page) => $page
+        $this->assertNoAcademicSourceQueries()->assertInertia(fn (Assert $page) => $page
             ->where('publicacion.permitida', false)->where('publicacion.prueba_sintetica', false)
             ->where('secciones.asistencia.estado', 'PUBLICACION_RESTRINGIDA')
             ->where('secciones.asistencia.valor', null)
             ->where('secciones.asistencia.procedencia', 'PUBLICACION_RESTRINGIDA')
             ->where('secciones.rendimiento.estado', 'PUBLICACION_RESTRINGIDA')
-            ->has('secciones.rendimiento.materias', 0));
-        $sql = implode(' ', array_column(DB::getQueryLog(), 'query'));
-        DB::disableQueryLog();
-        $this->assertStringNotContainsString('SUM(', $sql);
+            ->has('secciones.rendimiento.materias', 0)->has('opciones.materias', 0));
     }
 
     public function test_get_produces_no_business_writes_and_no_external_requests(): void
@@ -348,5 +348,58 @@ class ObservatorioTest extends ObservatorioTestCase
             ->where('publicacion.permitida', false)->where('publicacion.prueba_sintetica', false)
             ->where('secciones.asistencia.estado', 'PUBLICACION_RESTRINGIDA')
             ->where('secciones.asistencia.valor', null)->where('secciones.rendimiento.estado', 'PUBLICACION_RESTRINGIDA'));
+    }
+
+    public function test_obs_r02_group_universe_reconciles_without_program_only_foreign_or_incoherent_rows(): void
+    {
+        $this->answer(13, 20);
+        $this->answer(0, 0);
+        [$programSubject, $programQuestion] = $this->syntheticQuestion('OBS-PROG');
+        $programSim = $this->simulation->replicate();
+        $programSim->fill(['id_grupo' => null])->save();
+        $this->answer(1, 2, ['id_sim' => $programSim->id_sim], ['id_preg' => $programQuestion->id_preg]);
+        $foreignGroup = GrupoAcademico::create(['id_prog' => $this->program->id_prog, 'nombre_grupo' => 'SINTETICO Otro grupo']);
+        $foreignSim = $this->simulation->replicate();
+        $foreignSim->fill(['id_grupo' => $foreignGroup->id_grupo])->save();
+        [$foreignSubject, $foreignQuestion] = $this->syntheticQuestion('OBS-FOREIGN');
+        $this->answer(2, 2, ['id_sim' => $foreignSim->id_sim], ['id_preg' => $foreignQuestion->id_preg]);
+        $otherProgram = ProgramaAcademico::create(['nombre_prog' => 'SINTETICO Otro programa']);
+        $incoherentSim = $this->simulation->replicate();
+        $incoherentSim->fill(['id_prog' => $otherProgram->id_prog])->save();
+        $this->answer(2, 2, ['id_sim' => $incoherentSim->id_sim], ['id_preg' => $foreignQuestion->id_preg]);
+        $this->observedGet(['id_grupo' => $this->group->id_grupo])->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('secciones.rendimiento.candidatos', 2)->where('secciones.rendimiento.elegibles', 1)
+            ->where('secciones.rendimiento.excluidos', 1)->where('secciones.rendimiento.motivos_exclusion.DENOMINADOR_INVALIDO', 1)
+            ->missing('secciones.rendimiento.motivos_exclusion.CONTEXTO_NO_VERIFICABLE')
+            ->where('secciones.rendimiento.evaluaciones_distintas', 1)->where('secciones.rendimiento.materias.0.valor', 65)
+            ->has('opciones.materias', 1)->where('opciones.materias.0.id_mat', $this->subject->id_mat));
+        $this->observedGet(['id_prog' => $this->program->id_prog])->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('secciones.rendimiento.candidatos', 4)->where('secciones.rendimiento.elegibles', 3)
+            ->where('secciones.rendimiento.excluidos', 1)->where('secciones.rendimiento.evaluaciones_distintas', 3)
+            ->has('opciones.materias', 3));
+    }
+
+    public function test_obs_r02_archived_or_incoherent_group_is_not_a_group_universe(): void
+    {
+        $this->answer();
+        $this->group->delete();
+        $this->observedGet(['id_grupo' => $this->group->id_grupo])->assertStatus(422);
+        $service = app(RendimientoMateriaService::class);
+        $this->assertSame(0, $service->calcular($this->admin, ['id_grupo' => $this->group->id_grupo])['candidatos']);
+        $this->assertCount(0, $service->materiasDisponibles($this->admin, ['id_grupo' => $this->group->id_grupo]));
+        $this->observedGet(['id_prog' => $this->program->id_prog])->assertInertia(fn (Assert $page) => $page
+            ->where('secciones.rendimiento.candidatos', 1)->where('secciones.rendimiento.excluidos', 1)
+            ->where('secciones.rendimiento.motivos_exclusion.CONTEXTO_NO_VERIFICABLE', 1)->has('opciones.materias', 0));
+    }
+
+    public function test_obs_r02_incompatible_filters_and_zero_denominator_do_not_expand_scope(): void
+    {
+        $this->answer(0, 0);
+        $this->observedGet(['id_grupo' => $this->group->id_grupo])->assertInertia(fn (Assert $page) => $page
+            ->where('secciones.rendimiento.candidatos', 1)->where('secciones.rendimiento.elegibles', 0)
+            ->where('secciones.rendimiento.excluidos', 1)->where('secciones.rendimiento.estado', 'DENOMINADOR_INVALIDO')
+            ->where('secciones.rendimiento.evaluaciones_distintas', 0)->has('opciones.materias', 0));
+        $otherProgram = ProgramaAcademico::create(['nombre_prog' => 'SINTETICO Incompatible grupo']);
+        $this->observedGet(['id_prog' => $otherProgram->id_prog, 'id_grupo' => $this->group->id_grupo])->assertStatus(422);
     }
 }
