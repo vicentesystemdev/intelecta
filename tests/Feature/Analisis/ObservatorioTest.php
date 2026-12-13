@@ -205,7 +205,7 @@ class ObservatorioTest extends ObservatorioTestCase
     public static function invalidFilters(): array
     {
         return [
-            'invalid integer' => [['id_prog' => 'abc']], 'unknown program' => [['id_prog' => 99999]],
+            'invalid integer' => [['id_prog' => 'abc']],
             'invalid date' => [['fecha_inicio' => '12/12/2026']], 'impossible date' => [['fecha_inicio' => '2026-02-30']],
             'inverted period' => [['fecha_inicio' => '2026-12-13', 'fecha_fin' => '2026-12-12']],
             'array value' => [['id_grupo' => [1]]], 'unknown filter' => [['publicar' => '1']],
@@ -383,7 +383,7 @@ class ObservatorioTest extends ObservatorioTestCase
     {
         $this->answer();
         $this->group->delete();
-        $this->observedGet(['id_grupo' => $this->group->id_grupo])->assertStatus(422);
+        $this->observedGet(['id_grupo' => $this->group->id_grupo])->assertForbidden();
         $service = app(RendimientoMateriaService::class);
         $this->assertSame(0, $service->calcular($this->admin, ['id_grupo' => $this->group->id_grupo])['candidatos']);
         $this->assertCount(0, $service->materiasDisponibles($this->admin, ['id_grupo' => $this->group->id_grupo]));

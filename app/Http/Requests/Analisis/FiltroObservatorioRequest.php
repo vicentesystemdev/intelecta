@@ -34,8 +34,10 @@ class FiltroObservatorioRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'id_prog' => ['nullable', 'integer', 'min:1', Rule::exists('programas_academicos', 'id_prog')->whereNull('deleted_at')],
-            'id_grupo' => ['nullable', 'integer', 'min:1', Rule::exists('grupos_academicos', 'id_grupo')->whereNull('deleted_at')],
+            // Resource existence belongs to the effective scope below, including
+            // global roles. Syntax errors alone may disclose validation errors.
+            'id_prog' => ['nullable', 'integer', 'min:1'],
+            'id_grupo' => ['nullable', 'integer', 'min:1'],
             // While restricted, even existence checks must not depend on performance.
             'id_mat' => ['nullable', 'integer', 'min:1', Rule::when(IndicadorData::permiteFixtures(), 'exists:materias,id_mat')],
             'fecha_inicio' => ['nullable', 'date_format:Y-m-d'],
@@ -70,6 +72,7 @@ class FiltroObservatorioRequest extends FormRequest
                     abort_unless($ambito->puedeVerGrupo($this->user(), (int) $this->id_grupo, $permission), 403);
                 }
             }
+            // Both resources have passed every enabled section's scope first.
             if ($this->filled('id_prog') && $this->filled('id_grupo')
                 && ! GrupoAcademico::whereKey($this->id_grupo)->where('id_prog', $this->id_prog)->exists()) {
                 $validator->errors()->add('id_grupo', 'El grupo no corresponde al programa seleccionado.');

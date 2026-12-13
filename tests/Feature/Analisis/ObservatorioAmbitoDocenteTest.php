@@ -113,6 +113,125 @@ class ObservatorioAmbitoDocenteTest extends ObservatorioTestCase
         $this->get($this->url(['id_grupo' => $this->otherGroup->id_grupo]))->assertForbidden();
     }
 
+    public static function b01Actors(): array
+    {
+        return [
+            'administrador' => ['admin', true, true, true],
+            'super administrador' => ['super', true, true, true],
+            'administrador solo asistencia' => ['admin-attendance', true, false, true],
+            'administrador solo resultados' => ['admin-results', false, true, true],
+            'docente' => ['teacher', true, true, false],
+            'docente solo asistencia' => ['teacher-attendance', true, false, false],
+            'docente solo resultados' => ['teacher-results', false, true, false],
+            'mixto resultados globales' => ['mixed-results', true, true, false],
+            'mixto asistencia global' => ['mixed-attendance', true, true, false],
+        ];
+    }
+
+    private function b01Actor(string $mode): void
+    {
+        $actor = str_starts_with($mode, 'admin') ? $this->admin : $this->teacher;
+        if ($mode === 'super') {
+            $actor = User::factory()->active()->create()->assignRole('Super Administrador');
+        }
+        if (str_contains($mode, '-')) {
+            [$role, $section] = explode('-', $mode);
+            Role::findByName($role === 'teacher' ? 'Docente' : 'Administrador')
+                ->syncPermissions([$section === 'attendance' ? 'asistencia.ver' : 'resultados.ver']);
+            if ($role === 'mixed') {
+                $actor->assignRole('Administrador');
+            }
+        }
+        $actor->unsetRelation('roles')->unsetRelation('permissions');
+        $this->actingAs($actor);
+    }
+
+    #[DataProvider('b01Actors')]
+    public function test_obs_b01_denials_have_identical_status_body_and_no_resource_props(
+        string $mode, bool $attendance, bool $results, bool $global,
+    ): void {
+        $this->b01Actor($mode);
+        $archivedProgram = ProgramaAcademico::create(['nombre_prog' => 'SINTETICO Archivado B01']);
+        $archivedGroup = GrupoAcademico::create(['id_prog' => $archivedProgram->id_prog, 'nombre_grupo' => 'SINTETICO Archivado B01']);
+        $assignment = $this->assignment->replicate();
+        $assignment->fill(['id_prog' => $archivedProgram->id_prog, 'id_grupo' => $archivedGroup->id_grupo])->save();
+        $archivedGroup->delete();
+        $archivedProgram->delete();
+        $denied = [
+            ['id_prog' => 999999], ['id_grupo' => 999999],
+            ['id_prog' => $archivedProgram->id_prog], ['id_grupo' => $archivedGroup->id_grupo],
+            ['id_prog' => 999999, 'id_grupo' => $this->group->id_grupo],
+            ['id_prog' => $this->program->id_prog, 'id_grupo' => 999999],
+        ];
+        if (! $global) {
+            $denied[] = ['id_prog' => $this->otherGroup->id_prog];
+            $denied[] = ['id_grupo' => $this->otherGroup->id_grupo];
+            // An unauthorized pair must not reach compatibility validation.
+            $denied[] = ['id_prog' => $this->otherGroup->id_prog, 'id_grupo' => $this->group->id_grupo];
+        }
+        foreach ([[], ['Accept' => 'application/json'], ['X-Inertia' => 'true', 'X-Requested-With' => 'XMLHttpRequest']] as $headers) {
+            $body = null;
+            foreach ($denied as $filters) {
+                $response = $this->observedGet($filters, $headers)->assertForbidden();
+                $body ??= $response->getContent();
+                $this->assertSame($body, $response->getContent());
+                foreach (['Archivado B01', $this->otherGroup->nombre_grupo, '"errors"', '"props"', '"secciones"', '"opciones"'] as $value) {
+                    $this->assertStringNotContainsString($value, $response->getContent());
+                }
+                $sql = implode(' ', array_column(DB::getQueryLog(), 'query'));
+                foreach (['respuestas_evaluacion', 'evaluaciones_aplicadas', 'asistencias_academicas', 'simulacros_programados', 'materias'] as $table) {
+                    $this->assertStringNotContainsString($table, $sql);
+                }
+                $this->assertDoesNotMatchRegularExpression('/\b(insert into|update |delete from)\b/i', $sql);
+            }
+        }
+    }
+
+    #[DataProvider('b01Actors')]
+    public function test_obs_b01_formats_valid_scope_and_authorized_incompatibility_contract(
+        string $mode, bool $attendance, bool $results, bool $global,
+    ): void {
+        $this->b01Actor($mode);
+        foreach (['id_prog', 'id_grupo'] as $key) {
+            foreach (['texto', ['1'], 0, -1, 1.5] as $value) {
+                $this->observedGet([$key => $value])->assertStatus(422)->assertJsonValidationErrors($key);
+                $sql = implode(' ', array_column(DB::getQueryLog(), 'query'));
+                foreach (['programas_academicos', 'grupos_academicos', 'respuestas_evaluacion', 'asistencias_academicas'] as $table) {
+                    $this->assertStringNotContainsString($table, $sql);
+                }
+            }
+        }
+        $this->observedGet(['id_prog' => $this->program->id_prog, 'id_grupo' => $this->group->id_grupo])
+            ->assertOk()->assertInertia(function (Assert $page) use ($attendance, $results, $global) {
+                $page->where('permisos.asistencia', $attendance)->where('permisos.rendimiento', $results)
+                    ->where('publicacion.permitida', false)
+                    ->has('opciones.grupos', 1)->where('opciones.grupos.0.id_grupo', $this->group->id_grupo);
+                if (! $global) {
+                    $page->has('opciones.programas', 1)->where('opciones.programas.0.id_prog', $this->program->id_prog);
+                }
+                if ($attendance) {
+                    $page->where('secciones.asistencia.valor', 80);
+                } else {
+                    $page->missing('secciones.asistencia');
+                }
+                if ($results) {
+                    $page->where('secciones.rendimiento.materias.0.valor', 65);
+                } else {
+                    $page->missing('secciones.rendimiento')->missing('opciones.materias');
+                }
+            });
+        // Accredit the second pair for restricted sections before testing mismatch.
+        $assignment = $this->assignment->replicate();
+        $assignment->fill(['id_prog' => $this->otherGroup->id_prog, 'id_grupo' => $this->otherGroup->id_grupo])->save();
+        $this->observedGet(['id_prog' => $this->otherGroup->id_prog])->assertOk();
+        $this->observedGet(['id_grupo' => $this->group->id_grupo])->assertOk();
+        $this->observedGet(['id_prog' => $this->otherGroup->id_prog, 'id_grupo' => $this->group->id_grupo])
+            ->assertStatus(422)->assertExactJson([
+                'message' => 'Filtros del Observatorio inválidos.',
+                'errors' => ['id_grupo' => ['El grupo no corresponde al programa seleccionado.']],
+            ]);
+    }
+
     public static function blockedRoles(): array
     {
         return ['administrador' => ['admin'], 'docente' => ['teacher'], 'mixto' => ['mixed'], 'solo asistencia' => ['attendance'], 'solo resultados' => ['results']];

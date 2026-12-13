@@ -1,9 +1,23 @@
 param([switch]$Regresiones, [string]$Filtro, [switch]$Compilar, [string]$Custodia, [string]$Etiqueta = 'ejecucion')
 $ErrorActionPreference = 'Stop'
 $env:GIT_OPTIONAL_LOCKS = '0'
+function Read-ObservatorioGit {
+    $gitArguments = @($args)
+    try { $output = @(& git @gitArguments 2>&1) }
+    catch { throw 'STOP: no se puede acreditar identidad/estado Git.' }
+    if ($LASTEXITCODE -ne 0) { throw 'STOP: Git no acredita identidad/estado.' }
+    return $output
+}
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if ([IO.Path]::GetFullPath((Get-Location).Path) -ne $root) { throw 'STOP: ejecutar desde el worktree exclusivo.' }
-if ((git branch --show-current) -ne 'codex/obs-inc1-observatorio') { throw 'STOP: rama no autorizada.' }
+$gitRoot = @(Read-ObservatorioGit @('rev-parse', '--show-toplevel'))
+if ($gitRoot.Count -ne 1 -or [IO.Path]::GetFullPath($gitRoot[0]) -ne $root) { throw 'STOP: raíz Git no acreditada.' }
+if ((Read-ObservatorioGit @('branch', '--show-current')) -ne 'codex/obs-inc1-observatorio') { throw 'STOP: rama no autorizada.' }
+if ((Read-ObservatorioGit @('remote', 'get-url', 'origin')) -ne 'https://github.com/vicentesystemdev/intelecta.git') { throw 'STOP: repositorio no autorizado.' }
+$initialHead = @(Read-ObservatorioGit @('rev-parse', '--verify', 'HEAD'))
+if ($initialHead.Count -ne 1 -or $initialHead[0] -notmatch '^[0-9a-f]{40}$') { throw 'STOP: HEAD no acreditado.' }
+$initialStatus = @(Read-ObservatorioGit @('status', '--porcelain=v1', '-uall'))
+if ($initialStatus.Count -gt 0) { throw 'STOP: árbol inicialmente sucio (staged/unstaged/untracked); no iniciar PHP/PHPUnit/build.' }
 if ($Regresiones -and $Compilar) { throw 'STOP: seleccionar una ejecución.' }
 if ($Etiqueta -notmatch '^[a-zA-Z0-9-]+$') { throw 'STOP: etiqueta inválida.' }
 if (-not $Custodia -or -not (Test-Path -LiteralPath $Custodia -PathType Leaf)) { throw 'STOP: se requiere manifiesto de custodia del primer corte.' }
@@ -34,10 +48,13 @@ $probeCode = 'require "tests/Support/observatorio-bootstrap.php"; $app=require "
 $isolation = & $phpPath @phpOptions -r $probeCode
 if ($LASTEXITCODE -ne 0) { throw 'STOP: falló comprobación efectiva previa al test.' }
 $isolation | Set-Content -LiteralPath (Join-Path $directory 'isolation.json') -Encoding utf8
-$code = @(git ls-files | Sort-Object | ForEach-Object { [pscustomobject]@{path=$_;sha256=(Get-FileHash -LiteralPath (Join-Path $root $_) -Algorithm SHA256).Hash} })
-$status = @(git status --porcelain=v1 -uall)
-$head = git rev-parse HEAD
-$patch = @(git diff --binary --no-ext-diff --no-textconv HEAD)
+$tracked = @(Read-ObservatorioGit @('ls-files'))
+if ($tracked.Count -eq 0) { throw 'STOP: inventario de código vacío.' }
+$code = @($tracked | Sort-Object | ForEach-Object { [pscustomobject]@{path=$_;sha256=(Get-FileHash -LiteralPath (Join-Path $root $_) -Algorithm SHA256).Hash} })
+$status = @(Read-ObservatorioGit @('status', '--porcelain=v1', '-uall'))
+$head = Read-ObservatorioGit @('rev-parse', '--verify', 'HEAD')
+if ($status.Count -gt 0 -or $head -ne $initialHead[0]) { throw 'STOP: estado Git cambió después del preflight.' }
+$patch = @(Read-ObservatorioGit @('diff', '--binary', '--no-ext-diff', '--no-textconv', 'HEAD'))
 [IO.File]::WriteAllText((Join-Path $directory 'tested-code.patch'), ($patch -join "`n"), [Text.UTF8Encoding]::new($false))
 $versions = [ordered]@{php=(& $phpPath @phpOptions -r 'echo PHP_VERSION;');phpunit=(& $phpPath @phpOptions vendor/phpunit/phpunit/phpunit --version)}
 $arguments = @('vendor/phpunit/phpunit/phpunit', '--bootstrap', 'tests/Support/observatorio-bootstrap.php', '--do-not-cache-result', '--testdox', '--log-junit', (Join-Path $directory 'results.xml'))
@@ -54,12 +71,22 @@ if ($Compilar) {
 }
 $started = [DateTimeOffset]::UtcNow
 $exitCode = -1
+# Recheck immediately before the tested executable, including build.
+if (@(Read-ObservatorioGit @('status', '--porcelain=v1', '-uall')).Count -gt 0 -or
+    (Read-ObservatorioGit @('rev-parse', '--verify', 'HEAD')) -ne $head) { throw 'STOP: estado Git cambió antes de ejecutar.' }
 try {
     & $executable @effectiveArguments *> (Join-Path $directory 'console.log')
     $exitCode = $LASTEXITCODE
 } finally {
     $finished = [DateTimeOffset]::UtcNow
-    $changed = @($code | Where-Object { (Get-FileHash -LiteralPath (Join-Path $root $_.path) -Algorithm SHA256).Hash -ne $_.sha256 })
+    $changed = @($code | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_.path) -PathType Leaf) -or (Get-FileHash -LiteralPath (Join-Path $root $_.path) -Algorithm SHA256).Hash -ne $_.sha256 })
+    $gitStateError = $null
+    $finalHead = $null
+    $finalStatus = @()
+    try {
+        $finalHead = Read-ObservatorioGit @('rev-parse', '--verify', 'HEAD')
+        $finalStatus = @(Read-ObservatorioGit @('status', '--porcelain=v1', '-uall'))
+    } catch { $gitStateError = $_.Exception.Message }
     $artifacts = @(Get-ChildItem -LiteralPath $directory -File | ForEach-Object { [pscustomobject]@{name=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash} })
     $totals = $null
     if (Test-Path -LiteralPath (Join-Path $directory 'results.xml')) {
@@ -68,7 +95,8 @@ try {
         $totals = [pscustomobject]@{tests=$suite.tests;assertions=$suite.assertions;errors=$suite.errors;failures=$suite.failures;skipped=$suite.skipped;seconds=$suite.time}
     }
     [pscustomobject]@{
-        cut='B — Corrección controlada; SINTÉTICA / ENTORNO AISLADO';id=$id;cwd=$root;head=$head;dirty=($status.Count -gt 0);status=$status
+        cut='C — OBS-B01 y runner preventivo; SINTÉTICA / ENTORNO AISLADO';id=$id;cwd=$root;head=$head;dirty=($status.Count -gt 0);status=$status
+        initialHead=$initialHead[0];initialStatus=$initialStatus;finalHead=$finalHead;finalStatus=$finalStatus;gitStateError=$gitStateError
         trackedFiles=$code;changedDuringRun=$changed;patchSha256=(Get-FileHash (Join-Path $directory 'tested-code.patch') -Algorithm SHA256).Hash
         executable=$executable;arguments=$effectiveArguments;versions=$versions;driver=$driver;database=':memory:'
         effectiveIsolation=($isolation | ConvertFrom-Json)
@@ -81,5 +109,5 @@ try {
 }
 Get-Content -LiteralPath (Join-Path $directory 'console.log')
 Write-Output "EVIDENCE_DIRECTORY=$directory"
-if ($changed.Count -gt 0) { throw 'STOP: cambió código durante la ejecución.' }
+if ($changed.Count -gt 0 -or $gitStateError -or $finalHead -ne $head -or $finalStatus.Count -gt 0) { throw 'STOP: cambió código/identidad/estado durante la ejecución.' }
 exit $exitCode

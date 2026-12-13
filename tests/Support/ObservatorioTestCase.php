@@ -130,12 +130,12 @@ abstract class ObservatorioTestCase extends TestCase
         return route('admin.analisis.observatorio', $filters);
     }
 
-    protected function observedGet(array $filters = []): TestResponse
+    protected function observedGet(array $filters = [], array $headers = []): TestResponse
     {
         DB::enableQueryLog();
         DB::flushQueryLog();
         try {
-            $response = $this->get($this->url($filters));
+            $response = $this->get($this->url($filters), $headers);
             $queries = DB::getQueryLog();
         } finally {
             DB::disableQueryLog();
@@ -144,7 +144,7 @@ abstract class ObservatorioTestCase extends TestCase
             ? ($response->original->getData()['page'] ?? null) : null;
         $record = [
             'test' => static::class.'::'.$this->name(), 'status' => $response->status(),
-            'request_filters' => $filters, 'sql' => $queries,
+            'request_filters' => $filters, 'request_headers' => $headers, 'sql' => $queries,
             // Auth/session data are unrelated to this audit and intentionally omitted.
             'http' => $response->status() === 422 ? $response->json() : ($page ? [
                 'component' => $page['component'] ?? null,
