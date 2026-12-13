@@ -74,6 +74,7 @@ const navigationGroups = [
     {
         label: 'REPORTES Y ANÁLISIS',
         items: [
+            { label: 'Observatorio Académico', icon: ChartNoAxesCombined, href: '/admin/analisis/observatorio', routeName: 'admin.analisis.observatorio', anyPermissions: ['asistencia.ver', 'resultados.ver'] },
             { label: 'Reportes Académicos', icon: BarChart3, href: '/reportes-academicos', routeName: 'reportes-academicos.index', permission: 'reportes.ver' },
             { label: 'Indicadores de Desempeño', icon: FileChartColumn, href: '/admin/analisis/riesgo-academico', routeName: 'admin.analisis.riesgo-academico', permission: 'indicadores.ver' },
             { label: 'Learning Analytics', icon: ChartNoAxesCombined, href: '/admin/analisis/learning-analytics', routeName: 'admin.analisis.learning-analytics', permission: 'learning_analytics.ver' },
@@ -102,8 +103,9 @@ export default function AppSidebar({ open = false, onClose = () => {} }) {
         .map((group) => ({
             ...group,
             items: group.items.filter(
-                ({ permission, organization }) => organization
+                ({ permission, organization, anyPermissions }) => organization
                     ? Boolean(auth.organization?.[organization])
+                    : anyPermissions ? isSuperAdministrator || anyPermissions.some((permission) => permissions.includes(permission))
                     : isSuperAdministrator ||
                     !permission ||
                     permissions.includes(permission),
