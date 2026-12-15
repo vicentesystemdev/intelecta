@@ -9,6 +9,7 @@ use App\Domains\Academico\DTOs\SimulacroProgramadoData;
 use App\Domains\Academico\Models\GrupoAcademico;
 use App\Domains\Academico\Models\InscripcionAcademica;
 use App\Domains\Academico\Models\ProgramaAcademico;
+use App\Domains\Academico\Models\ProgramacionSimulacro;
 use App\Domains\Academico\Models\SimulacroProgramado;
 use App\Domains\Academico\Repositories\AcademicoRepository;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
@@ -186,9 +187,20 @@ class AcademicoService
         }, 3);
     }
 
-    public function saveSimulacro(SimulacroProgramadoData $data, ?SimulacroProgramado $simulacro = null): SimulacroProgramado
+    public function saveSimulacro(SimulacroProgramadoData $data, ?SimulacroProgramado $simulacro = null, ?User $actor = null): SimulacroProgramado
     {
-        return DB::transaction(function () use ($data, $simulacro): SimulacroProgramado {
+        $actor ??= auth()->user();
+        $permission = $simulacro ? 'simulacros.editar' : 'simulacros.crear';
+        abort_unless($actor && $actor->cuentaActiva() && $actor->can($permission)
+            && app(AmbitoDocenteService::class)->esGlobal($actor, $permission), 403);
+        if ($data->excepcionHoy) {
+            abort_unless($actor->hasRole('Super Administrador'), 403);
+        }
+        if (! filled($data->motivoProgramacion) || mb_strlen($data->motivoProgramacion) > 500) {
+            throw ValidationException::withMessages(['motivo_programacion' => 'Indique el motivo obligatorio del acto de programación o edición.']);
+        }
+
+        return DB::transaction(function () use ($data, $simulacro, $actor): SimulacroProgramado {
             $locked = $simulacro
                 ? SimulacroProgramado::query()->lockForUpdate()->findOrFail($simulacro->getKey())
                 : null;
@@ -196,6 +208,35 @@ class AcademicoService
                 || $locked->id_prog !== $data->programaId
                 || $locked->id_grupo !== $data->grupoId
                 || $locked->id_plantilla !== $data->plantillaId;
+            $reprograma = ! $locked || $locked->fecha_sim?->format('Y-m-d') !== $data->fecha
+                || substr((string) $locked->hora_inicio_sim, 0, 5) !== substr((string) $data->horaInicio, 0, 5)
+                || substr((string) $locked->hora_fin_sim, 0, 5) !== substr((string) $data->horaFin, 0, 5);
+            $antes = $locked ? array_intersect_key($locked->attributesToArray(), $data->toArray()) : null;
+            if ($locked) {
+                $attempts = DB::table('evaluaciones_aplicadas')->where('id_sim', $locked->id_sim);
+                if ($attempts->clone()->where('estado_eval_apl', 'en_progreso')->exists() && $locked->estado_sim !== $data->estado) {
+                    throw ValidationException::withMessages(['estado_sim' => 'No cambie el estado durante una rendición activa.']);
+                }
+                if ($reprograma || $cambiaContexto) {
+                    $date = $locked->fecha_sim?->format('Y-m-d');
+                    $historical = in_array($locked->estado_sim, ['aplicado', 'cerrado'], true)
+                        || ($date && $date < AcademicDatePolicy::todayString());
+                    if ($date === AcademicDatePolicy::todayString()) {
+                        try {
+                            [$oldStart] = AcademicDatePolicy::simulationWindow($date, $locked->hora_inicio_sim, $locked->hora_fin_sim);
+                            $historical = $oldStart->lte(AcademicDatePolicy::now());
+                        } catch (ValidationException) {
+                            $historical = true;
+                        }
+                    }
+                    if ($historical || $attempts->exists()) {
+                        throw ValidationException::withMessages(['fecha_sim' => 'No se modifica la ventana ni el contexto de un simulacro iniciado, histórico o con intentos existentes.']);
+                    }
+                }
+            }
+            if ($reprograma || $cambiaContexto) {
+                AcademicDatePolicy::validateSimulationSchedule($data->fecha, $data->horaInicio, $data->horaFin, $data->excepcionHoy);
+            }
             $requiereContextoOperativo = $cambiaContexto
                 || in_array($data->estado, ['programado', 'en preparación'], true);
 
@@ -219,9 +260,31 @@ class AcademicoService
                 }
             }
 
-            return $locked
+            // Mantener también segundos históricos al editar solo la descripción.
+            if ($locked && ! $reprograma) {
+                $data = SimulacroProgramadoData::fromArray([...$data->toArray(),
+                    'fecha_sim' => $locked->fecha_sim?->format('Y-m-d'), 'hora_inicio_sim' => $locked->hora_inicio_sim,
+                    'hora_fin_sim' => $locked->hora_fin_sim, 'excepcion_hoy' => $data->excepcionHoy,
+                    'motivo_programacion' => $data->motivoProgramacion]);
+            }
+            // El tiempo puede haber avanzado durante validación/contexto/bloqueos.
+            if ($reprograma || $cambiaContexto) {
+                AcademicDatePolicy::validateSimulationSchedule($data->fecha, $data->horaInicio, $data->horaFin, $data->excepcionHoy);
+            }
+            $saved = $locked
                 ? $this->repository->updateSimulacro($locked, $data)
                 : $this->repository->createSimulacro($data);
+            $despues = array_intersect_key($saved->attributesToArray(), $data->toArray());
+            if ($antes !== $despues) {
+                ProgramacionSimulacro::create([
+                    'id_sim' => $saved->id_sim, 'operacion' => ! $locked ? 'creacion' : (($reprograma || $cambiaContexto) ? 'reprogramacion' : 'edicion_descriptiva'),
+                    'motivo' => $data->motivoProgramacion, 'excepcion_hoy' => ($reprograma || $cambiaContexto) && $data->excepcionHoy,
+                    'actor_user_id' => $actor->id, 'actor_rol' => $actor->hasRole('Super Administrador') ? 'Super Administrador' : 'Administrador',
+                    'registrada_en_utc' => now()->utc(), 'antes' => $antes, 'despues' => $despues,
+                ]);
+            }
+
+            return $saved;
         }, 3);
     }
 

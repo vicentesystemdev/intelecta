@@ -117,6 +117,7 @@ class AcademicoRepository
                 'programa:id_prog,nombre_prog,codigo_prog',
                 'grupo:id_grupo,nombre_grupo,codigo_grupo',
                 'plantilla:id_plan,nombre_plan,duracion_minutos_plan',
+                'programaciones',
             ])
             ->when($filters['id_prog'] ?? null, fn (Builder $query, int|string $value) => $query->where('id_prog', $value))
             ->when($filters['id_grupo'] ?? null, fn (Builder $query, int|string $value) => $query->where('id_grupo', $value))

@@ -15,6 +15,8 @@ final readonly class SimulacroProgramadoData
         public ?string $modalidad,
         public string $estado,
         public ?string $observacion,
+        public bool $excepcionHoy = false,
+        public ?string $motivoProgramacion = null,
     ) {}
 
     public static function fromArray(array $data): self
@@ -30,6 +32,8 @@ final readonly class SimulacroProgramadoData
             modalidad: self::nullable($data['modalidad_sim'] ?? null),
             estado: $data['estado_sim'] ?? 'programado',
             observacion: self::nullable($data['observacion_sim'] ?? null),
+            excepcionHoy: (bool) ($data['excepcion_hoy'] ?? false),
+            motivoProgramacion: self::nullable($data['motivo_programacion'] ?? null),
         );
     }
 

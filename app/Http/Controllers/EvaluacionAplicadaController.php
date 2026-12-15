@@ -91,6 +91,7 @@ class EvaluacionAplicadaController extends Controller
             'observacionesAcademicas' => app(ObservacionAcademicaService::class)->paraEstudiante($request->user()),
             'estructuraResultadosDisponible' => $schemaReady,
             'plantillas' => $repository->availableTemplates(),
+            'simulacrosProgramados' => $repository->simulacrosPara($postulante),
             'evaluacionActiva' => $evaluacion,
             'resultado' => $resultado,
             'historial' => $historial,

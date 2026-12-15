@@ -27,6 +27,7 @@ use App\Domains\Resultados\Services\EvaluacionAplicadaService;
 use App\Models\User;
 use Database\Seeders\RolesAndUsersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -301,6 +302,7 @@ class ResultadosTrazablesTest extends TestCase
 
     public function test_simulation_attempt_requires_students_exact_active_context(): void
     {
+        Carbon::setTestNow(Carbon::parse('2026-12-15T14:00:00Z'));
         $programa = ProgramaAcademico::create([
             'nombre_prog' => 'Programa de simulacro',
             'codigo_prog' => 'SIM-P',
@@ -334,6 +336,7 @@ class ResultadosTrazablesTest extends TestCase
             'id_grupo' => $grupoAjeno->id_grupo,
             'id_plantilla' => $this->plantilla->id_plan,
             'titulo_sim' => 'Simulacro ajeno',
+            'fecha_sim' => '2026-12-15', 'hora_inicio_sim' => '09:00', 'hora_fin_sim' => '11:00',
             'estado_sim' => 'programado',
         ]);
 
@@ -347,6 +350,7 @@ class ResultadosTrazablesTest extends TestCase
             'id_grupo' => $grupoPropio->id_grupo,
             'id_plantilla' => $this->plantilla->id_plan,
             'titulo_sim' => 'Simulacro propio',
+            'fecha_sim' => '2026-12-15', 'hora_inicio_sim' => '09:00', 'hora_fin_sim' => '11:00',
             'estado_sim' => 'programado',
         ]);
 

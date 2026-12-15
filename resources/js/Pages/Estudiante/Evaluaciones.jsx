@@ -43,6 +43,7 @@ export default function Evaluaciones({
     historial = [],
     cierrePendiente = null,
     observacionesAcademicas = [],
+    simulacrosProgramados = [],
 }) {
     const { errors = {}, flash } = usePage().props;
     const [selectedTemplate, setSelectedTemplate] = useState(
@@ -312,6 +313,16 @@ export default function Evaluaciones({
 
             <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
                 <StudentTrackingNav />
+                {!evaluacionActiva && <section aria-label="Simulacros programados" className="space-y-3 rounded-2xl border border-brand-border bg-brand-card p-5">
+                    <h2 className="font-bold">Simulacros programados</h2>
+                    <p>Horario académico de Bolivia. La habilitación y la ventana se comprueban en el servidor al iniciar.</p>
+                    <button className="rounded-lg border border-brand-border px-3 py-2" onClick={() => router.reload({ only: ['simulacrosProgramados', 'habilitacionAcademica'] })}>Actualizar disponibilidad</button>
+                    {simulacrosProgramados.map(sim => <article key={sim.id_sim} className="rounded-lg border border-brand-border p-3">
+                        <h3 className="font-semibold">{sim.titulo_sim}</h3><p>{sim.fecha_sim} · {sim.hora_inicio_sim?.slice(0, 5)} a {sim.hora_fin_sim?.slice(0, 5)} (America/La_Paz)</p>
+                        <button disabled={!sim.disponible_ahora || processing} className="mt-2 rounded-lg border border-brand-border px-3 py-2 disabled:opacity-40" onClick={() => { setProcessing(true); router.post(route('estudiante.evaluaciones.iniciar', sim.id_plantilla), { id_sim: sim.id_sim, tipo_eval_apl: 'simulacro' }, { onFinish: () => setProcessing(false) }); }}>{sim.disponible_ahora ? 'Iniciar simulacro' : 'Fuera de ventana'}</button>
+                    </article>)}
+                    {!simulacrosProgramados.length && <p>No hay simulacros programados para tu contexto.</p>}
+                </section>}
                 {!evaluacionActiva && observacionesAcademicas.length > 0 && (
                     <section aria-label="Mis observaciones académicas" className="space-y-3 rounded-2xl border border-brand-border bg-brand-card p-5">
                         <h2 className="font-bold">Mis observaciones académicas</h2>

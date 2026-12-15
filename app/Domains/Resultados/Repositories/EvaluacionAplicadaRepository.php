@@ -2,11 +2,14 @@
 
 namespace App\Domains\Resultados\Repositories;
 
+use App\Domains\Academico\Models\SimulacroProgramado;
 use App\Domains\Academico\Services\AmbitoDocenteService;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
+use App\Domains\Postulantes\Models\Postulante;
 use App\Domains\Resultados\DTOs\EvaluacionAplicadaData;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Models\User;
+use App\Support\Validation\AcademicDatePolicy;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -16,6 +19,24 @@ use Illuminate\Validation\ValidationException;
 class EvaluacionAplicadaRepository
 {
     public function __construct(private readonly AmbitoDocenteService $ambito) {}
+
+    public function simulacrosPara(?Postulante $postulante): Collection
+    {
+        if (! $postulante) {
+            return collect();
+        }
+
+        return SimulacroProgramado::query()->where('estado_sim', 'programado')->whereNotNull('id_plantilla')
+            ->whereDate('fecha_sim', '>=', AcademicDatePolicy::todayString())
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('inscripciones_academicas as insc')
+                ->where('insc.id_post', $postulante->id_post)->where('insc.estado_inscripcion', 'activo')
+                ->whereColumn('insc.id_prog', 'simulacros_programados.id_prog')
+                ->where(fn ($group) => $group->whereNull('simulacros_programados.id_grupo')->orWhereColumn('insc.id_grupo', 'simulacros_programados.id_grupo')))
+            ->orderBy('fecha_sim')->orderBy('hora_inicio_sim')->get()
+            ->map(fn ($s) => [...$s->only(['id_sim', 'id_plantilla', 'titulo_sim', 'hora_inicio_sim', 'hora_fin_sim']),
+                'fecha_sim' => $s->fecha_sim->format('Y-m-d'),
+                'disponible_ahora' => AcademicDatePolicy::withinSimulationWindow($s->fecha_sim->format('Y-m-d'), $s->hora_inicio_sim, $s->hora_fin_sim)]);
+    }
 
     public function findOpen(
         int $postulanteId,

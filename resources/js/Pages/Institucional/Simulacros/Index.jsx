@@ -30,6 +30,8 @@ const emptySimulation = {
     modalidad_sim: '',
     estado_sim: 'programado',
     observacion_sim: '',
+    excepcion_hoy: false,
+    motivo_programacion: '',
 };
 
 const dateInputValue = (value) => value?.slice(0, 10) || '';
@@ -42,6 +44,8 @@ export default function Index({
     plantillas = [],
     filtros = {},
     fechaMinimaPlanificacion,
+    fechaHoy,
+    puedeExcepcionHoy = false,
 }) {
     const { flash } = usePage().props;
     const [filters, setFilters] = useState({
@@ -90,6 +94,8 @@ export default function Index({
                       modalidad_sim: simulacro.modalidad_sim || '',
                       estado_sim: simulacro.estado_sim,
                       observacion_sim: simulacro.observacion_sim || '',
+                      excepcion_hoy: false,
+                      motivo_programacion: '',
                   }
                 : emptySimulation,
         );
@@ -369,7 +375,7 @@ export default function Index({
                     </SelectField>
                     <Field {...validationProps('fecha_sim', { required: reprogramming })}
                         type="date"
-                        min={reprogramming ? fechaMinimaPlanificacion : undefined}
+                        min={reprogramming ? (form.data.excepcion_hoy ? fechaHoy : fechaMinimaPlanificacion) : undefined}
                         label="Fecha *"
                         value={form.data.fecha_sim}
                         onChange={(e) => form.setData('fecha_sim', e.target.value)}
@@ -378,6 +384,9 @@ export default function Index({
                     <Field {...validationProps('modalidad_sim')} label="Modalidad" value={form.data.modalidad_sim} onChange={(e) => form.setData('modalidad_sim', e.target.value)} error={form.errors.modalidad_sim} />
                     <Field {...validationProps('hora_inicio_sim', { required: reprogramming })} type="time" label="Hora de inicio *" value={form.data.hora_inicio_sim} onChange={(e) => form.setData({ ...form.data, hora_inicio_sim: e.target.value, hora_fin_sim: form.data.hora_fin_sim && form.data.hora_fin_sim <= e.target.value ? '' : form.data.hora_fin_sim })} error={form.errors.hora_inicio_sim} />
                     <Field {...validationProps('hora_fin_sim', { required: reprogramming })} type="time" min={nextMinute(form.data.hora_inicio_sim) || undefined} label="Hora de finalización *" value={form.data.hora_fin_sim} onChange={(e) => form.setData('hora_fin_sim', e.target.value)} error={form.errors.hora_fin_sim} />
+                    {puedeExcepcionHoy && <label className="sm:col-span-2"><input type="checkbox" checked={form.data.excepcion_hoy} onChange={e => form.setData('excepcion_hoy', e.target.checked)} /> Solicitar excepción explícita para hoy (Super Administrador). El inicio debe seguir siendo futuro.</label>}
+                    {form.errors.excepcion_hoy && <p role="alert" className="text-brand-danger sm:col-span-2">{form.errors.excepcion_hoy}</p>}
+                    <TextareaField label="Motivo del acto (obligatorio)" required maxLength={500} value={form.data.motivo_programacion} onChange={e => form.setData('motivo_programacion', e.target.value)} error={form.errors.motivo_programacion} className="sm:col-span-2" />
                     <SelectField {...validationProps('estado_sim')} label="Estado *" value={form.data.estado_sim} onChange={(e) => form.setData('estado_sim', e.target.value)} error={form.errors.estado_sim}>
                         <option value="programado">Programado</option>
                         <option value="en preparación">En preparación</option>
@@ -417,6 +426,7 @@ export default function Index({
                                 ['Horario', `${detail.hora_inicio_sim?.slice(0, 5) || '—'} a ${detail.hora_fin_sim?.slice(0, 5) || '—'}`],
                                 ['Plantilla', detail.plantilla?.nombre_plan],
                                 ['Observación', detail.observacion_sim],
+                                ['Actos de programación', (detail.programaciones || []).map(a => `${a.operacion} · ${a.actor_rol}, actor ${a.actor_user_id} · ${new Date(a.registrada_en_utc).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })} · ${a.motivo}${a.excepcion_hoy ? ' · Excepción de hoy' : ''}`).join(' / ')],
                             ].map(([label, value]) => (
                                 <div
                                     key={label}

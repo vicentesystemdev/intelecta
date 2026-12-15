@@ -54,4 +54,9 @@ class SimulacroProgramado extends Model
     {
         return $this->hasMany(EvaluacionAplicada::class, 'id_sim', 'id_sim');
     }
+
+    public function programaciones(): HasMany
+    {
+        return $this->hasMany(ProgramacionSimulacro::class, 'id_sim', 'id_sim')->orderByDesc('id_prog_sim');
+    }
 }

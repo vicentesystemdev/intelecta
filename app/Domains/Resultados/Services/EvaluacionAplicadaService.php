@@ -14,6 +14,7 @@ use App\Domains\Resultados\DTOs\EvaluacionAplicadaData;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Domains\Resultados\Repositories\EvaluacionAplicadaRepository;
 use App\Domains\Resultados\Repositories\RespuestaEvaluacionRepository;
+use App\Support\Validation\AcademicDatePolicy;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -88,6 +89,10 @@ class EvaluacionAplicadaService
             ), 2);
             if (! $historica) {
                 app(HabilitacionEfectivaService::class)->autorizar($postulante, $simulacroId ? 'simulacros' : 'evaluaciones', $simulacroId);
+            }
+
+            if ($simulacro && ! $historica && ! AcademicDatePolicy::withinSimulationWindow($simulacro->fecha_sim?->format('Y-m-d'), $simulacro->hora_inicio_sim, $simulacro->hora_fin_sim)) {
+                throw ValidationException::withMessages(['id_sim' => 'El simulacro está fuera de su ventana de rendición.']);
             }
 
             return $this->evaluaciones->create(new EvaluacionAplicadaData(
@@ -333,6 +338,10 @@ class EvaluacionAplicadaService
             throw ValidationException::withMessages([
                 'id_sim' => 'El simulacro no está disponible para iniciar un nuevo intento.',
             ]);
+        }
+
+        if (! $historica && ! AcademicDatePolicy::withinSimulationWindow($simulacro->fecha_sim?->format('Y-m-d'), $simulacro->hora_inicio_sim, $simulacro->hora_fin_sim)) {
+            throw ValidationException::withMessages(['id_sim' => 'El simulacro está fuera de su ventana de rendición.']);
         }
 
         if ($simulacro->id_plantilla !== $plantilla->id_plan) {

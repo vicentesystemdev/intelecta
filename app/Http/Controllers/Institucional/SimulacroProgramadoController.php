@@ -30,12 +30,14 @@ class SimulacroProgramadoController extends Controller
             ...$service->simulacros($filters),
             'filtros' => $filters,
             'fechaMinimaPlanificacion' => AcademicDatePolicy::tomorrowString(),
+            'fechaHoy' => AcademicDatePolicy::todayString(),
+            'puedeExcepcionHoy' => $request->user()->hasRole('Super Administrador') && ($request->user()->can('simulacros.crear') || $request->user()->can('simulacros.editar')),
         ]);
     }
 
     public function store(SimulacroProgramadoRequest $request, GuardarSimulacroProgramadoAction $action): RedirectResponse
     {
-        $action->execute(SimulacroProgramadoData::fromArray($request->validated()));
+        $action->execute(SimulacroProgramadoData::fromArray($request->validated()), null, $request->user());
 
         return back()->with('success', 'Simulacro programado correctamente.');
     }
@@ -45,7 +47,7 @@ class SimulacroProgramadoController extends Controller
         SimulacroProgramado $simulacro,
         GuardarSimulacroProgramadoAction $action,
     ): RedirectResponse {
-        $action->execute(SimulacroProgramadoData::fromArray($request->validated()), $simulacro);
+        $action->execute(SimulacroProgramadoData::fromArray($request->validated()), $simulacro, $request->user());
 
         return back()->with('success', 'Simulacro actualizado correctamente.');
     }

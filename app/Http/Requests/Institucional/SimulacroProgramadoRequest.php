@@ -7,6 +7,7 @@ use App\Http\Requests\NormalizedFormRequest;
 use App\Support\Validation\AcademicDatePolicy;
 use App\Support\Validation\InputRules;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class SimulacroProgramadoRequest extends NormalizedFormRequest
@@ -57,13 +58,17 @@ class SimulacroProgramadoRequest extends NormalizedFormRequest
             'modalidad_sim' => ['nullable', 'string', 'max:100'],
             'estado_sim' => ['required', Rule::enum(EstadoSimulacro::class)],
             'observacion_sim' => ['nullable', 'string', 'max:2000'],
+            'excepcion_hoy' => ['sometimes', 'boolean'],
+            'motivo_programacion' => ['required', 'string', 'max:500', 'regex:/\S/u'],
+            'actor_id' => ['prohibited'],
+            'autorizada_por' => ['prohibited'],
         ];
     }
 
     public function after(): array
     {
         return [function (Validator $validator): void {
-            if ($validator->errors()->has('fecha_sim')) {
+            if ($validator->errors()->isNotEmpty()) {
                 return;
             }
             $simulacro = $this->route('simulacro');
@@ -74,8 +79,19 @@ class SimulacroProgramadoRequest extends NormalizedFormRequest
                 || $fecha !== $simulacro->fecha_sim?->format('Y-m-d')
                 || $horaInicio !== self::normalizeTime($simulacro->hora_inicio_sim)
                 || $horaFin !== self::normalizeTime($simulacro->hora_fin_sim);
-            if ($reprograma && (! $fecha || ! AcademicDatePolicy::isTomorrowOrLater($fecha))) {
-                $validator->errors()->add('fecha_sim', 'El simulacro debe programarse al menos con un día de anticipación.');
+            if ($this->boolean('excepcion_hoy') && ! $this->user()?->hasRole('Super Administrador')) {
+                $validator->errors()->add('excepcion_hoy', 'La excepción de hoy está reservada al Super Administrador autorizado.');
+            }
+            if ($reprograma) {
+                try {
+                    AcademicDatePolicy::validateSimulationSchedule($fecha, $horaInicio, $horaFin, $this->boolean('excepcion_hoy'));
+                } catch (ValidationException $exception) {
+                    foreach ($exception->errors() as $key => $messages) {
+                        foreach ($messages as $message) {
+                            $validator->errors()->add($key, $message);
+                        }
+                    }
+                }
             }
             if ($simulacro && $reprograma && $horaInicio === null) {
                 $validator->errors()->add('hora_inicio_sim', 'La hora de inicio es obligatoria al reprogramar el simulacro.');
