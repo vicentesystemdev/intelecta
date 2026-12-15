@@ -6,6 +6,7 @@ use App\Domains\Evaluaciones\DTOs\PlantillaEvaluacionData;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Evaluaciones\Repositories\PlantillaEvaluacionRepository;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PlantillaEvaluacionService
 {
@@ -37,6 +38,12 @@ class PlantillaEvaluacionService
     {
         return DB::transaction(function () use ($plantilla, $data): PlantillaEvaluacion {
             $plantilla = PlantillaEvaluacion::query()->lockForUpdate()->findOrFail($plantilla->getKey());
+            if ((int) ($plantilla->duracion_minutos_plan ?: 60) !== (int) ($data->duracionMinutosPlan ?: 60)
+                && $plantilla->evaluacionesAplicadas()->where('estado_eval_apl', 'en_progreso')->exists()) {
+                throw ValidationException::withMessages([
+                    'duracion_minutos_plan' => 'No puede cambiarse la duración mientras existan intentos en progreso.',
+                ]);
+            }
             $ids = $this->preguntaIds($data);
             $actuales = $this->estructuraActual($plantilla);
             $nueva = $this->estructuraNueva($data);

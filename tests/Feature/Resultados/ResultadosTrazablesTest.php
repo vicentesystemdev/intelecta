@@ -5,24 +5,53 @@ namespace Tests\Feature\Resultados;
 use App\Domains\Academico\Models\GrupoAcademico;
 use App\Domains\Academico\Models\InscripcionAcademica;
 use App\Domains\Academico\Models\ProgramaAcademico;
+use App\Domains\Academico\Models\RendimientoPostulante;
 use App\Domains\Academico\Models\SimulacroProgramado;
+use App\Domains\Evaluaciones\DTOs\PlantillaEvaluacionData;
 use App\Domains\Evaluaciones\Models\Alternativa;
 use App\Domains\Evaluaciones\Models\AreaConocimiento;
 use App\Domains\Evaluaciones\Models\Materia;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Evaluaciones\Models\Pregunta;
 use App\Domains\Evaluaciones\Models\Tema;
+use App\Domains\Evaluaciones\Services\PlantillaEvaluacionService;
 use App\Domains\Postulantes\Models\Postulante;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Models\User;
 use Database\Seeders\RolesAndUsersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ResultadosTrazablesTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase {
+        refreshDatabase as private refreshDatabaseEnMemoria;
+    }
+
+    public function refreshDatabase(): void
+    {
+        // Esta guarda se ejecuta ANTES del RefreshDatabase del trait.
+        if (realpath(base_path()) !== realpath(dirname(__DIR__, 3))
+            || ! app()->environment('testing') || config('database.default') !== 'sqlite'
+            || config('database.connections.sqlite.database') !== ':memory:'
+            || filled(config('database.connections.sqlite.url'))) {
+            throw new \RuntimeException('DEV-01: pruebas permitidas únicamente en SQLite :memory:.');
+        }
+        $pdo = DB::connection('sqlite')->getPdo();
+        if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'sqlite') {
+            throw new \RuntimeException('DEV-01: driver efectivo incorrecto.');
+        }
+        foreach ($pdo->query('PRAGMA database_list')->fetchAll(\PDO::FETCH_ASSOC) as $database) {
+            if ($database['file'] !== '') {
+                throw new \RuntimeException('DEV-01: se detectó una base SQLite de archivo.');
+            }
+        }
+        $this->refreshDatabaseEnMemoria();
+    }
 
     private User $administrator;
 
@@ -39,6 +68,7 @@ class ResultadosTrazablesTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withoutVite();
 
         $this->seed(RolesAndUsersSeeder::class);
         $this->administrator = User::where('email', RolesAndUsersSeeder::ADMIN_EMAIL)->firstOrFail();
@@ -376,6 +406,218 @@ class ResultadosTrazablesTest extends TestCase
         $this->assertDatabaseCount('respuestas_evaluacion', 0);
     }
 
+    public function test_ac01_draft_survives_reload_without_another_attempt_or_score(): void
+    {
+        $this->actingAs($this->student)->post(route('estudiante.evaluaciones.iniciar', $this->plantilla))->assertRedirect();
+        $evaluacion = EvaluacionAplicada::firstOrFail();
+        $this->guardar($evaluacion)->assertOk()->assertJsonPath('guardada', true)->assertJsonPath('respuesta.version', 1);
+        $this->get(route('estudiante.evaluaciones', ['evaluacion' => $evaluacion->id_eval_apl]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('evaluacionActiva.id_eval_apl', $evaluacion->id_eval_apl)
+            ->where('evaluacionActiva.borrador.0.id_alt', $this->correcta->id_alt)
+            ->missing('evaluacionActiva.borrador.0.es_correcta_resp')
+            ->missing('evaluacionActiva.preguntas.0.alternativas.0.es_correcta_alt')
+            ->has('historial', 0));
+        $this->post(route('estudiante.evaluaciones.iniciar', $this->plantilla))->assertRedirect();
+        $this->assertDatabaseCount('evaluaciones_aplicadas', 1);
+        $this->assertDatabaseCount('respuestas_evaluacion', 1);
+        $this->assertDatabaseHas('respuestas_evaluacion', ['id_eval_apl' => $evaluacion->id_eval_apl, 'puntaje_obtenido_resp' => 0, 'puntaje_maximo_resp' => 0]);
+        $this->assertDatabaseCount((new RendimientoPostulante)->getTable(), 0);
+        $this->assertSame(1, DB::table('bitacora_sistema')->where('accion', 'iniciar_evaluacion')->count());
+        $this->actingAs($this->administrator)->get(route('admin.evaluaciones.resultados'))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('metricas.finalizadas', 0)->where('metricas.promedio', fn ($value) => (float) $value === 0.0));
+    }
+
+    public function test_ac02_other_account_cannot_save_or_expire_an_attempt(): void
+    {
+        $evaluacion = $this->createOpenEvaluation();
+        $other = User::factory()->create()->assignRole('Estudiante');
+        Postulante::factory()->withUser($other)->create();
+        $this->actingAs($other);
+        $this->guardar($evaluacion)->assertNotFound();
+        $this->postJson(route('estudiante.evaluaciones.vencimiento', $evaluacion))->assertNotFound();
+        $this->postJson(route('estudiante.evaluaciones.enviar', $evaluacion))->assertNotFound();
+        $this->assertDatabaseCount('respuestas_evaluacion', 0);
+        $this->assertSame('en_progreso', $evaluacion->fresh()->estado_eval_apl);
+    }
+
+    public function test_ac02_invalid_draft_choices_never_leave_partial_rows(): void
+    {
+        $evaluacion = $this->createOpenEvaluation();
+        [$otra, $ajena] = $this->segundaPregunta(false);
+        $this->actingAs($this->student)->patchJson(route('estudiante.evaluaciones.borrador', $evaluacion), [
+            'id_preg' => $otra->id_preg, 'id_alt' => $ajena->id_alt, 'version' => 0,
+        ])->assertUnprocessable();
+        $this->guardar($evaluacion, $ajena)->assertUnprocessable();
+        $this->correcta->update(['estado_alt' => 'inactivo']);
+        $this->guardar($evaluacion)->assertUnprocessable();
+        $this->correcta->update(['estado_alt' => 'activo']);
+        $this->pregunta->update(['estado_preg' => 'inactivo']);
+        $this->guardar($evaluacion)->assertUnprocessable();
+        $this->assertDatabaseCount('respuestas_evaluacion', 0);
+    }
+
+    public function test_ac01_old_requests_and_aba_changes_cannot_overwrite_confirmed_selections(): void
+    {
+        $evaluacion = $this->createOpenEvaluation();
+        $b = $this->pregunta->alternativas()->where('es_correcta_alt', false)->firstOrFail();
+        $this->actingAs($this->student);
+        $this->guardar($evaluacion)->assertOk()->assertJsonPath('respuesta.version', 1);
+        // Reintento del mismo envío cuya confirmación pudo perderse en la red.
+        $this->guardar($evaluacion)->assertOk()->assertJsonPath('respuesta.version', 1);
+        $this->guardar($evaluacion, $b, 1)->assertOk()->assertJsonPath('respuesta.version', 2);
+        $this->guardar($evaluacion, $this->correcta, 0)->assertStatus(409)->assertJsonPath('respuesta.id_alt', $b->id_alt);
+        $this->guardar($evaluacion, $this->correcta, 2)->assertOk()->assertJsonPath('respuesta.version', 3);
+        $this->guardar($evaluacion, $b, 1)->assertStatus(409);
+        $this->assertDatabaseCount('respuestas_evaluacion', 1);
+        $this->assertDatabaseHas('respuestas_evaluacion', ['id_eval_apl' => $evaluacion->id_eval_apl, 'id_alt' => $this->correcta->id_alt, 'intentos_resp' => 3]);
+    }
+
+    public function test_ac03_ac05_saved_answers_close_once_and_update_performance_once(): void
+    {
+        $evaluacion = $this->createOpenEvaluation();
+        $this->actingAs($this->student);
+        $this->guardar($evaluacion)->assertOk();
+        $writes = 0;
+        RendimientoPostulante::saved(function () use (&$writes) {
+            $writes++;
+        });
+        $this->travel(12)->seconds();
+        $this->post(route('estudiante.evaluaciones.enviar', $evaluacion), ['tiempo_total_segundos' => 999999])->assertRedirect();
+        $evaluacion->refresh();
+        $fin = $evaluacion->fecha_fin_eval_apl->toISOString();
+        $this->assertSame('100.00', $evaluacion->porcentaje_eval_apl);
+        $this->assertSame(12, $evaluacion->tiempo_total_segundos_eval_apl);
+        $this->travel(5)->seconds();
+        $this->post(route('estudiante.evaluaciones.enviar', $evaluacion))->assertRedirect();
+        $this->assertSame($fin, $evaluacion->fresh()->fecha_fin_eval_apl->toISOString());
+        $this->assertSame(1, $writes);
+        $this->assertDatabaseCount((new RendimientoPostulante)->getTable(), 1);
+        $this->assertDatabaseCount('respuestas_evaluacion', 1);
+        $this->assertSame(1, DB::table('bitacora_sistema')->where('accion', 'finalizar_evaluacion')->count());
+        $this->get(route('estudiante.evaluaciones', ['resultado' => $evaluacion->id_eval_apl]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('resultado.porcentaje', fn ($value) => (float) $value === 100.0)->has('historial', 1));
+        $this->guardar($evaluacion, version: 1)->assertUnprocessable();
+        $this->actingAs($this->administrator)->get(route('admin.evaluaciones.resultados'))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('metricas.finalizadas', 1)->where('resultados.data.0.porcentaje_eval_apl', '100.00'));
+    }
+
+    public function test_ac04_omissions_keep_full_denominator_and_late_payload_is_ignored(): void
+    {
+        [$segunda, $correcta] = $this->segundaPregunta();
+        $evaluacion = $this->createOpenEvaluation();
+        $this->actingAs($this->student);
+        $this->guardar($evaluacion)->assertOk();
+        $this->travel(30)->minutes();
+        $this->post(route('estudiante.evaluaciones.enviar', $evaluacion), [
+            'respuestas' => [['id_preg' => $segunda->id_preg, 'id_alt' => $correcta->id_alt]],
+            'tiempo_total_segundos' => 1,
+        ])->assertRedirect();
+        $this->assertSame('50.00', $evaluacion->fresh()->porcentaje_eval_apl);
+        $this->assertSame('200.00', $evaluacion->fresh()->puntaje_maximo_eval_apl);
+        $this->assertSame(1800, $evaluacion->fresh()->tiempo_total_segundos_eval_apl);
+        $this->assertDatabaseHas('respuestas_evaluacion', ['id_eval_apl' => $evaluacion->id_eval_apl, 'id_preg' => $segunda->id_preg, 'id_alt' => null, 'puntaje_obtenido_resp' => 0, 'puntaje_maximo_resp' => 100]);
+        $this->assertDatabaseCount('respuestas_evaluacion', 2);
+        $this->post(route('estudiante.evaluaciones.vencimiento', $evaluacion))->assertRedirect();
+        $this->assertDatabaseCount('respuestas_evaluacion', 2);
+        $this->assertSame(1, DB::table('bitacora_sistema')->where('accion', 'finalizar_evaluacion')->count());
+    }
+
+    public function test_ac02_ac04_deadline_rejects_changes_and_timer_cannot_close_early(): void
+    {
+        $evaluacion = $this->createOpenEvaluation();
+        $this->actingAs($this->student);
+        $this->postJson(route('estudiante.evaluaciones.vencimiento', $evaluacion))->assertUnprocessable();
+        $this->travel(30)->minutes();
+        $this->guardar($evaluacion)->assertUnprocessable();
+        $this->assertDatabaseCount('respuestas_evaluacion', 0);
+        $this->post(route('estudiante.evaluaciones.vencimiento', $evaluacion))->assertRedirect();
+        $this->assertSame('finalizada', $evaluacion->fresh()->estado_eval_apl);
+        $this->assertSame('0.00', $evaluacion->fresh()->porcentaje_eval_apl);
+        $this->assertSame('100.00', $evaluacion->fresh()->puntaje_maximo_eval_apl);
+    }
+
+    public function test_ac04_closed_browser_is_finalized_at_next_access_with_actual_finish_time(): void
+    {
+        $evaluacion = $this->createOpenEvaluation();
+        $this->actingAs($this->student);
+        $this->guardar($evaluacion)->assertOk();
+        $this->travel(35)->minutes();
+        $this->get(route('estudiante.evaluaciones', ['evaluacion' => $evaluacion->id_eval_apl]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('evaluacionActiva', null)->where('resultado.id_eval_apl', $evaluacion->id_eval_apl));
+        $evaluacion->refresh();
+        $this->assertTrue($evaluacion->fecha_fin_eval_apl->isSameSecond(now()));
+        $this->assertSame(1800, $evaluacion->tiempo_total_segundos_eval_apl);
+        $this->assertStringContainsString('acceso diferido', $evaluacion->observacion_eval_apl);
+        $this->get(route('estudiante.evaluaciones', ['evaluacion' => $evaluacion->id_eval_apl]))->assertOk();
+        $this->assertSame(1, DB::table('bitacora_sistema')->where('accion', 'finalizar_evaluacion')->count());
+    }
+
+    public function test_ac04_old_tab_cannot_replace_the_saved_draft_when_finishing(): void
+    {
+        $evaluacion = $this->createOpenEvaluation();
+        $otra = $this->pregunta->alternativas()->where('es_correcta_alt', false)->firstOrFail();
+        $this->actingAs($this->student);
+        $this->guardar($evaluacion)->assertOk();
+        $this->postJson(route('estudiante.evaluaciones.enviar', $evaluacion), [
+            'respuestas' => [['id_preg' => $this->pregunta->id_preg, 'id_alt' => $otra->id_alt]],
+        ])->assertUnprocessable();
+        $this->assertSame('en_progreso', $evaluacion->fresh()->estado_eval_apl);
+        $this->assertDatabaseHas('respuestas_evaluacion', ['id_eval_apl' => $evaluacion->id_eval_apl, 'id_alt' => $this->correcta->id_alt]);
+    }
+
+    public function test_duration_cannot_be_edited_until_open_attempt_is_closed(): void
+    {
+        $evaluacion = $this->createOpenEvaluation();
+        $data = PlantillaEvaluacionData::fromArray([
+            'nombre_plan' => $this->plantilla->nombre_plan,
+            'duracion_minutos_plan' => 45, 'estado_plan' => 'activa',
+            'preguntas' => [['id_preg' => $this->pregunta->id_preg, 'orden_pp' => 1, 'puntaje_pp' => 100]],
+        ]);
+        try {
+            app(PlantillaEvaluacionService::class)->update($this->plantilla, $data);
+            $this->fail('No debe cambiarse la duración de un intento abierto.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('duracion_minutos_plan', $exception->errors());
+        }
+        $this->assertSame(30, (int) $this->plantilla->fresh()->duracion_minutos_plan);
+        $this->actingAs($this->student);
+        $this->guardar($evaluacion)->assertOk();
+        $this->post(route('estudiante.evaluaciones.enviar', $evaluacion))->assertRedirect();
+        app(PlantillaEvaluacionService::class)->update($this->plantilla, $data);
+        $this->assertSame(45, (int) $this->plantilla->fresh()->duracion_minutos_plan);
+    }
+
+    private function guardar(EvaluacionAplicada $evaluacion, ?Alternativa $alternativa = null, int $version = 0): TestResponse
+    {
+        return $this->patchJson(route('estudiante.evaluaciones.borrador', $evaluacion), [
+            'id_preg' => $this->pregunta->id_preg,
+            'id_alt' => ($alternativa ?? $this->correcta)->id_alt,
+            'version' => $version,
+        ]);
+    }
+
+    private function segundaPregunta(bool $incluir = true): array
+    {
+        $pregunta = Pregunta::create([
+            'id_tem' => $this->pregunta->id_tem, 'enunciado_preg' => 'Segunda pregunta DEV-01',
+            'tipo_preg' => 'opcion_multiple', 'puntaje_preg' => 100, 'estado_preg' => 'activo',
+        ]);
+        $correcta = null;
+        foreach (['A', 'B', 'C', 'D', 'E'] as $index => $letra) {
+            $alternativa = Alternativa::create([
+                'id_preg' => $pregunta->id_preg, 'letra_alt' => $letra, 'texto_alt' => $letra,
+                'es_correcta_alt' => $index === 0, 'orden_alt' => $index + 1, 'estado_alt' => 'activo',
+            ]);
+            $correcta ??= $alternativa;
+        }
+        if ($incluir) {
+            $this->plantilla->preguntas()->attach($pregunta->id_preg, ['orden_pp' => 2, 'puntaje_pp' => 100]);
+        }
+
+        return [$pregunta, $correcta];
+    }
+
     private function createOpenEvaluation(): EvaluacionAplicada
     {
         return EvaluacionAplicada::create([
@@ -384,7 +626,7 @@ class ResultadosTrazablesTest extends TestCase
             'codigo_eval_apl' => 'EVA-TEST-'.$this->postulante->id_post,
             'fecha_inicio_eval_apl' => now(),
             'estado_eval_apl' => 'en_progreso',
-            'puntaje_maximo_eval_apl' => 100,
+            'puntaje_maximo_eval_apl' => $this->plantilla->preguntas()->get()->sum(fn ($pregunta) => $pregunta->pivot->puntaje_pp),
         ]);
     }
 }

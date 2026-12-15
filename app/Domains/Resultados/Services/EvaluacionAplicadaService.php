@@ -13,6 +13,7 @@ use App\Domains\Resultados\DTOs\EvaluacionAplicadaData;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Domains\Resultados\Repositories\EvaluacionAplicadaRepository;
 use App\Domains\Resultados\Repositories\RespuestaEvaluacionRepository;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -92,127 +93,213 @@ class EvaluacionAplicadaService
         }, 3);
     }
 
+    public function guardarBorrador(
+        EvaluacionAplicada $evaluacion,
+        Postulante $postulante,
+        array $seleccion,
+    ): array {
+        return DB::transaction(function () use ($evaluacion, $postulante, $seleccion) {
+            $evaluacion = $this->evaluaciones->lock($evaluacion);
+            $this->asegurarPropietario($evaluacion, $postulante);
+            if ($evaluacion->estado_eval_apl !== 'en_progreso') {
+                throw ValidationException::withMessages(['evaluacion' => 'La evaluación ya no admite respuestas.']);
+            }
+            $plantilla = $this->bloquearPlantilla($evaluacion);
+            if ($this->estaVencida($evaluacion)) {
+                throw ValidationException::withMessages(['evaluacion' => 'El plazo terminó. No se admiten más cambios.']);
+            }
+            $preguntas = $this->preguntasVigentes($evaluacion, $plantilla);
+            $pregunta = $preguntas->get((int) $seleccion['id_preg']);
+            $alternativa = $pregunta?->alternativas->firstWhere('id_alt', (int) $seleccion['id_alt']);
+            if (! $pregunta || ! $alternativa || $alternativa->estado_alt !== 'activo') {
+                throw ValidationException::withMessages(['respuestas' => 'La pregunta o alternativa no pertenece a la evaluación o no está activa.']);
+            }
+            $this->validarSemantica($preguntas);
+            if ($this->estaVencida($evaluacion)) {
+                throw ValidationException::withMessages(['evaluacion' => 'El plazo terminó. No se admiten más cambios.']);
+            }
+
+            return [
+                ...$this->respuestas->guardarBorrador(
+                    $evaluacion, $pregunta->id_preg, $alternativa->id_alt, (int) $seleccion['version'],
+                ),
+                'tiempo' => $this->evaluaciones->tiempo($evaluacion),
+            ];
+        });
+    }
+
+    public function estaVencida(EvaluacionAplicada $evaluacion): bool
+    {
+        return now()->greaterThanOrEqualTo($this->evaluaciones->vencimiento($evaluacion));
+    }
+
+    public function cerrarVencida(
+        EvaluacionAplicada $evaluacion,
+        Postulante $postulante,
+        bool $alAcceder = false,
+    ): EvaluacionAplicada {
+        return DB::transaction(function () use ($evaluacion, $postulante, $alAcceder) {
+            $evaluacion = $this->evaluaciones->lock($evaluacion);
+            $this->asegurarPropietario($evaluacion, $postulante);
+            if ($evaluacion->estado_eval_apl === 'finalizada') {
+                return $evaluacion;
+            }
+            $this->bloquearPlantilla($evaluacion);
+            if (! $this->estaVencida($evaluacion)) {
+                throw ValidationException::withMessages(['evaluacion' => 'El plazo de la evaluación aún no terminó.']);
+            }
+
+            return $this->enviar(
+                $evaluacion, $postulante, new EnviarEvaluacionData([], null),
+                $alAcceder ? 'acceso diferido' : 'temporizador',
+            );
+        });
+    }
+
     public function enviar(
         EvaluacionAplicada $evaluacion,
         Postulante $postulante,
         EnviarEvaluacionData $data,
+        string $deteccion = 'envío',
     ): EvaluacionAplicada {
-        return DB::transaction(function () use ($evaluacion, $postulante, $data) {
+        return DB::transaction(function () use ($evaluacion, $postulante, $data, $deteccion) {
             $evaluacion = $this->evaluaciones->lock($evaluacion);
-
-            if ($evaluacion->id_post !== $postulante->id_post) {
-                throw ValidationException::withMessages([
-                    'evaluacion' => 'La evaluación no pertenece al postulante autenticado.',
-                ]);
+            $this->asegurarPropietario($evaluacion, $postulante);
+            if ($evaluacion->estado_eval_apl === 'finalizada') {
+                return $evaluacion;
             }
-
             if ($evaluacion->estado_eval_apl !== 'en_progreso') {
-                throw ValidationException::withMessages([
-                    'evaluacion' => 'La evaluación ya fue finalizada o no admite nuevas respuestas.',
-                ]);
+                throw ValidationException::withMessages(['evaluacion' => 'La evaluación no admite nuevas respuestas.']);
             }
 
-            $plantilla = PlantillaEvaluacion::query()
-                ->whereKey($evaluacion->id_plantilla)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            $preguntas = $plantilla->preguntas()
-                ->withTrashed()
-                ->with(['tema.area.materia', 'alternativas'])
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id_preg');
-            if ($plantilla->estado_plan !== 'activa'
-                || $plantilla->trashed()
-                || $preguntas->isEmpty()
-                || $preguntas->contains(fn ($pregunta) => $pregunta->estado_preg !== 'activo' || $pregunta->trashed())) {
-                throw ValidationException::withMessages([
-                    'evaluacion' => 'La evaluación cambió y no puede finalizarse de forma consistente.',
-                ]);
+            $plantilla = $this->bloquearPlantilla($evaluacion);
+            $preguntas = $this->preguntasVigentes($evaluacion, $plantilla);
+            $vencida = $this->estaVencida($evaluacion);
+            $persistidas = $evaluacion->respuestas()->withTrashed()->get()->keyBy('id_preg');
+            if ($persistidas->contains(fn ($respuesta) => $respuesta->trashed())
+                || $persistidas->keys()->diff($preguntas->keys())->isNotEmpty()) {
+                throw ValidationException::withMessages(['evaluacion' => 'La evaluación cambió y no puede finalizarse de forma consistente.']);
             }
-
-            $maximoActual = round((float) $preguntas->sum(
-                fn ($pregunta) => (float) ($pregunta->pivot?->puntaje_pp ?: $pregunta->puntaje_preg),
-            ), 2);
-            if (abs($maximoActual - (float) $evaluacion->puntaje_maximo_eval_apl) > 0.001) {
-                throw ValidationException::withMessages([
-                    'evaluacion' => 'La evaluación cambió y no puede finalizarse de forma consistente.',
-                ]);
+            // Después del plazo solo se califican las selecciones ya confirmadas.
+            $enviadas = collect($vencida ? [] : $data->respuestas)->keyBy('preguntaId');
+            if ($enviadas->keys()->diff($preguntas->keys())->isNotEmpty()) {
+                throw ValidationException::withMessages(['respuestas' => 'Una o más preguntas no pertenecen a la plantilla aplicada.']);
             }
-
-            $enviadas = collect($data->respuestas)->keyBy('preguntaId');
-            $invalidas = $enviadas->keys()->diff($preguntas->keys());
-
-            if ($invalidas->isNotEmpty()) {
-                throw ValidationException::withMessages([
-                    'respuestas' => 'Una o más preguntas no pertenecen a la plantilla aplicada.',
-                ]);
+            if (! $vencida && $persistidas->isEmpty() && $enviadas->isEmpty()) {
+                throw ValidationException::withMessages(['respuestas' => 'Debe guardar al menos una respuesta antes de finalizar.']);
             }
-
-            foreach ($preguntas as $pregunta) {
-                $respuesta = $enviadas->get($pregunta->id_preg);
-                $alternativa = $respuesta?->alternativaId
-                    ? $pregunta->alternativas->firstWhere('id_alt', $respuesta->alternativaId)
-                    : null;
-
-                if (
-                    $respuesta?->alternativaId
-                    && (! $alternativa || $alternativa->estado_alt !== 'activo')
-                ) {
-                    throw ValidationException::withMessages([
-                        'respuestas' => 'Una alternativa seleccionada no pertenece a su pregunta o ya no está activa.',
-                    ]);
+            if ($persistidas->isNotEmpty()) {
+                foreach ($enviadas as $id => $enviada) {
+                    $guardada = $persistidas->get($id);
+                    if (! $guardada || $guardada->id_alt !== $enviada->alternativaId
+                        || $guardada->respuesta_texto_resp !== $enviada->respuestaTexto) {
+                        throw ValidationException::withMessages(['respuestas' => 'Las respuestas guardadas cambiaron. Recargue antes de finalizar.']);
+                    }
                 }
             }
 
-            try {
-                foreach ($preguntas as $pregunta) {
-                    $this->consistencia->validarPreguntaAplicable($pregunta);
+            $selecciones = [];
+            foreach ($preguntas as $pregunta) {
+                $guardada = $persistidas->get($pregunta->id_preg);
+                $enviada = $enviadas->get($pregunta->id_preg);
+                $alternativaId = $guardada?->id_alt
+                    ?? ($persistidas->isEmpty() ? $enviada?->alternativaId : null);
+                $alternativa = $alternativaId
+                    ? $pregunta->alternativas->firstWhere('id_alt', $alternativaId)
+                    : null;
+                if ($alternativaId && (! $alternativa || $alternativa->estado_alt !== 'activo')) {
+                    throw ValidationException::withMessages(['respuestas' => 'Una alternativa seleccionada no pertenece a su pregunta o ya no está activa.']);
                 }
-            } catch (ValidationException) {
-                throw ValidationException::withMessages([
-                    'evaluacion' => 'La evaluación cambió y no puede finalizarse de forma consistente.',
-                ]);
+                $selecciones[$pregunta->id_preg] = [$guardada, $enviada, $alternativa];
+            }
+            $this->validarSemantica($preguntas);
+
+            if (! $vencida && $this->estaVencida($evaluacion)) {
+                return $this->enviar($evaluacion, $postulante, new EnviarEvaluacionData([], null), $deteccion);
             }
 
             foreach ($preguntas as $pregunta) {
-                $respuesta = $enviadas->get($pregunta->id_preg);
-                $alternativa = $respuesta?->alternativaId
-                    ? $pregunta->alternativas->firstWhere('id_alt', $respuesta->alternativaId)
-                    : null;
-
-                $puntajeMaximo = round(
-                    (float) ($pregunta->pivot?->puntaje_pp ?: $pregunta->puntaje_preg),
-                    2,
-                );
+                [$guardada, $enviada, $alternativa] = $selecciones[$pregunta->id_preg];
+                $maximo = round((float) ($pregunta->pivot?->puntaje_pp ?: $pregunta->puntaje_preg), 2);
                 $correcta = (bool) ($alternativa?->es_correcta_alt ?? false);
-
                 $this->respuestas->save($evaluacion, [
-                    'id_eval_apl' => $evaluacion->id_eval_apl,
                     'id_preg' => $pregunta->id_preg,
                     'id_alt' => $alternativa?->id_alt,
-                    'respuesta_texto_resp' => $respuesta?->respuestaTexto,
+                    'respuesta_texto_resp' => $guardada?->respuesta_texto_resp ?? $enviada?->respuestaTexto,
                     'es_correcta_resp' => $correcta,
-                    'puntaje_obtenido_resp' => $correcta ? $puntajeMaximo : 0,
-                    'puntaje_maximo_resp' => $puntajeMaximo,
-                    'tiempo_segundos_resp' => $respuesta?->tiempoSegundos,
-                    'intentos_resp' => $respuesta?->intentos ?? 1,
+                    'puntaje_obtenido_resp' => $correcta ? $maximo : 0,
+                    'puntaje_maximo_resp' => $maximo,
+                    'tiempo_segundos_resp' => $guardada?->tiempo_segundos_resp ?? $enviada?->tiempoSegundos,
+                    'intentos_resp' => $guardada?->intentos_resp ?? $enviada?->intentos ?? 1,
                     'orden_resp' => $pregunta->pivot?->orden_pp,
                 ]);
             }
 
             $evaluacion = $this->resultados->recalculate($evaluacion);
+            $ahora = now();
+            $limite = (int) ($plantilla->duracion_minutos_plan ?: 60) * 60;
             $evaluacion->update([
                 'estado_eval_apl' => 'finalizada',
-                'fecha_fin_eval_apl' => now(),
-                'tiempo_total_segundos_eval_apl' => $data->tiempoTotalSegundos,
+                // El cierre diferido conserva su instante real, no una fecha pasada simulada.
+                'fecha_fin_eval_apl' => $ahora,
+                'tiempo_total_segundos_eval_apl' => min(
+                    $limite, max(0, (int) $evaluacion->fecha_inicio_eval_apl->diffInSeconds($ahora)),
+                ),
+                'observacion_eval_apl' => $vencida
+                    ? trim(($evaluacion->observacion_eval_apl ?? '')."\nCierre por vencimiento detectado por {$deteccion}; cierre efectivo ".$ahora->toISOString())
+                    : $evaluacion->observacion_eval_apl,
             ]);
             $evaluacion = $evaluacion->refresh();
             $this->resultados->updatePerformance($evaluacion);
 
             return $evaluacion;
         });
+    }
+
+    private function asegurarPropietario(EvaluacionAplicada $evaluacion, Postulante $postulante): void
+    {
+        if ($evaluacion->id_post !== $postulante->id_post) {
+            throw ValidationException::withMessages(['evaluacion' => 'La evaluación no pertenece al postulante autenticado.']);
+        }
+    }
+
+    private function bloquearPlantilla(EvaluacionAplicada $evaluacion): PlantillaEvaluacion
+    {
+        $plantilla = PlantillaEvaluacion::withTrashed()->whereKey($evaluacion->id_plantilla)->lockForUpdate()->firstOrFail();
+        $evaluacion->setRelation('plantilla', $plantilla);
+
+        return $plantilla;
+    }
+
+    private function preguntasVigentes(EvaluacionAplicada $evaluacion, PlantillaEvaluacion $plantilla): Collection
+    {
+        $preguntas = $plantilla->preguntas()->withTrashed()
+            ->with(['tema.area.materia', 'alternativas'])->lockForUpdate()->get()->keyBy('id_preg');
+        if ($plantilla->estado_plan !== 'activa' || $plantilla->trashed()
+            || $preguntas->isEmpty()
+            || $preguntas->contains(fn ($pregunta) => $pregunta->estado_preg !== 'activo' || $pregunta->trashed())) {
+            throw ValidationException::withMessages(['evaluacion' => 'La evaluación cambió y no puede finalizarse de forma consistente.']);
+        }
+        $maximo = round((float) $preguntas->sum(
+            fn ($pregunta) => (float) ($pregunta->pivot?->puntaje_pp ?: $pregunta->puntaje_preg),
+        ), 2);
+        if (abs($maximo - (float) $evaluacion->puntaje_maximo_eval_apl) > 0.001) {
+            throw ValidationException::withMessages(['evaluacion' => 'La evaluación cambió y no puede finalizarse de forma consistente.']);
+        }
+
+        return $preguntas;
+    }
+
+    private function validarSemantica(Collection $preguntas): void
+    {
+        try {
+            foreach ($preguntas as $pregunta) {
+                $this->consistencia->validarPreguntaAplicable($pregunta);
+            }
+        } catch (ValidationException) {
+            throw ValidationException::withMessages(['evaluacion' => 'La evaluación cambió y no puede finalizarse de forma consistente.']);
+        }
+
     }
 
     private function bloquearContextoSimulacro(

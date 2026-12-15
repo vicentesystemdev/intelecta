@@ -15,7 +15,8 @@ import {
     History,
     RefreshCw,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import axios from 'axios';
 
 const formatTime = (seconds) => {
     const safeSeconds = Math.max(0, seconds);
@@ -40,107 +41,260 @@ export default function Evaluaciones({
     evaluacionActiva = null,
     resultado = null,
     historial = [],
+    cierrePendiente = null,
 }) {
-    const { errors, flash } = usePage().props;
+    const { errors = {}, flash } = usePage().props;
     const [selectedTemplate, setSelectedTemplate] = useState(
         evaluacionActiva?.plantilla?.id_plan || plantillas[0]?.id_plan || '',
     );
     const [answers, setAnswers] = useState({});
+    const [savedAnswers, setSavedAnswers] = useState({});
+    const [saveStates, setSaveStates] = useState({});
+    const [saveErrors, setSaveErrors] = useState({});
     const [processing, setProcessing] = useState(false);
-    const durationSeconds =
-        Number(evaluacionActiva?.plantilla?.duracion_minutos_plan || 60) * 60;
-    const [secondsLeft, setSecondsLeft] = useState(
-        evaluacionActiva?.segundos_restantes ?? durationSeconds,
-    );
-    const accessRestricted =
-        habilitacionAcademica?.habilitado_evaluaciones_hab === false;
+    const [closeError, setCloseError] = useState('');
+    const [secondsLeft, setSecondsLeft] = useState(evaluacionActiva?.segundos_restantes ?? 0);
+    const activeRef = useRef(evaluacionActiva);
+    const attemptRef = useRef(null);
+    const answersRef = useRef({});
+    const confirmedRef = useRef({});
+    const versionsRef = useRef({});
+    const queuedRef = useRef(new Map());
+    const savingRef = useRef(new Set());
+    const clockRef = useRef(null);
+    const secondsRef = useRef(secondsLeft);
+    const processingRef = useRef(false);
+    const autoCloseRef = useRef(false);
+    const mountedRef = useRef(true);
+    activeRef.current = evaluacionActiva;
+    secondsRef.current = secondsLeft;
+
+    const accessRestricted = habilitacionAcademica?.habilitado_evaluaciones_hab === false;
     const selected = useMemo(
-        () =>
-            plantillas.find(
-                (plantilla) =>
-                    String(plantilla.id_plan) === String(selectedTemplate),
-            ) || plantillas[0],
+        () => plantillas.find((item) => String(item.id_plan) === String(selectedTemplate)) || plantillas[0],
         [plantillas, selectedTemplate],
     );
     const answeredCount = Object.keys(answers).length;
-    const submittedQuestions = evaluacionActiva?.preguntas?.filter((question) => answers[question.id_preg]) || [];
+    const savedCount = Object.keys(savedAnswers).length;
     const totalQuestions = evaluacionActiva?.preguntas?.length || 0;
+    const submittedQuestions = evaluacionActiva?.preguntas?.filter((question) => answers[question.id_preg]) || [];
+    const pendingCount = Object.keys(answers).filter((id) => saveStates[id] !== 'guardado').length;
+
+    function syncClock(timing, reset = false) {
+        if (!timing) return;
+        const serverTime = Date.parse(timing.servidor_ahora);
+        const endTime = Date.parse(timing.fecha_vencimiento);
+        if (!Number.isFinite(serverTime) || !Number.isFinite(endTime)) return;
+        if (!reset && clockRef.current && serverTime < clockRef.current.serverTime) return;
+        let remaining = Math.max(0, endTime - serverTime);
+        // Una confirmación retrasada no puede volver a extender el contador.
+        if (!reset && clockRef.current) {
+            remaining = Math.min(remaining, Math.max(0, clockRef.current.remaining - (performance.now() - clockRef.current.at)));
+        }
+        clockRef.current = {serverTime, remaining, at: performance.now()};
+        secondsRef.current = Math.ceil(remaining / 1000);
+        setSecondsLeft(secondsRef.current);
+    }
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => { mountedRef.current = false; };
+    }, []);
 
     useEffect(() => {
         if (!evaluacionActiva) return;
-
-        setAnswers({});
+        const id = evaluacionActiva.id_eval_apl;
+        if (attemptRef.current !== id) {
+            attemptRef.current = id;
+            answersRef.current = {};
+            confirmedRef.current = {};
+            versionsRef.current = {};
+            queuedRef.current = new Map();
+            savingRef.current = new Set();
+            clockRef.current = null;
+            autoCloseRef.current = false;
+            setSaveErrors({});
+            setSaveStates({});
+            setCloseError('');
+        }
+        const next = {...answersRef.current};
+        const states = {};
+        for (const item of evaluacionActiva.borrador || []) {
+            const key = String(item.id_preg);
+            if (Number(item.version) < (versionsRef.current[key] || 0)) continue;
+            versionsRef.current[key] = Number(item.version);
+            if (item.id_alt != null) {
+                confirmedRef.current[key] = Number(item.id_alt);
+                if (!queuedRef.current.has(key) && !savingRef.current.has(key)) {
+                    next[key] = Number(item.id_alt);
+                    states[key] = 'guardado';
+                }
+            }
+        }
+        answersRef.current = next;
+        setAnswers(next);
+        setSavedAnswers({...confirmedRef.current});
+        setSaveStates((current) => ({...current, ...states}));
         setSelectedTemplate(evaluacionActiva.plantilla.id_plan);
-        setSecondsLeft(
-            evaluacionActiva.segundos_restantes ?? durationSeconds,
-        );
-    }, [evaluacionActiva?.id_eval_apl]);
+        syncClock(evaluacionActiva);
+    }, [evaluacionActiva]);
 
     useEffect(() => {
-        if (!evaluacionActiva || resultado || secondsLeft <= 0) {
-            return undefined;
+        if (!evaluacionActiva || resultado) return undefined;
+        const timer = window.setInterval(() => {
+            const clock = clockRef.current;
+            if (!clock) return;
+            const remaining = Math.max(0, clock.remaining - (performance.now() - clock.at));
+            secondsRef.current = Math.ceil(remaining / 1000);
+            setSecondsLeft(secondsRef.current);
+        }, 250);
+        const beforeUnload = (event) => {
+            if (queuedRef.current.size || savingRef.current.size) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        };
+        const refresh = () => {
+            if (document.visibilityState === 'visible' && !processingRef.current) {
+                router.reload({only: ['evaluacionActiva', 'resultado', 'historial', 'cierrePendiente', 'habilitacionAcademica']});
+            }
+        };
+        window.addEventListener('beforeunload', beforeUnload);
+        document.addEventListener('visibilitychange', refresh);
+        window.addEventListener('online', refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener('beforeunload', beforeUnload);
+            document.removeEventListener('visibilitychange', refresh);
+            window.removeEventListener('online', refresh);
+        };
+    }, [evaluacionActiva?.id_eval_apl, resultado]);
+
+    useEffect(() => {
+        if (evaluacionActiva && !resultado && secondsLeft <= 0 && clockRef.current
+            && !processing && !autoCloseRef.current && !cierrePendiente && !closeError) {
+            submit(true);
         }
+    }, [evaluacionActiva?.id_eval_apl, secondsLeft, resultado, processing, cierrePendiente, closeError]);
 
-        const timer = window.setInterval(
-            () => setSecondsLeft((current) => Math.max(0, current - 1)),
-            1000,
-        );
+    function selectAnswer(questionId, alternativeId) {
+        if (!activeRef.current || secondsRef.current <= 0 || processingRef.current || accessRestricted) return;
+        const key = String(questionId);
+        answersRef.current = {...answersRef.current, [key]: alternativeId};
+        setAnswers(answersRef.current);
+        queuedRef.current.set(key, alternativeId);
+        setSaveStates((current) => ({...current, [key]: 'pendiente'}));
+        setSaveErrors((current) => ({...current, [key]: ''}));
+        void flushQuestion(key);
+    }
 
-        return () => window.clearInterval(timer);
-    }, [evaluacionActiva, resultado, secondsLeft]);
+    async function flushQuestion(key) {
+        const active = activeRef.current;
+        if (!active || savingRef.current.has(key) || !queuedRef.current.has(key)
+            || secondsRef.current <= 0 || processingRef.current) return;
+        const attemptId = active.id_eval_apl;
+        const alternativeId = queuedRef.current.get(key);
+        const version = versionsRef.current[key] || 0;
+        queuedRef.current.delete(key);
+        savingRef.current.add(key);
+        setSaveStates((current) => ({...current, [key]: 'guardando'}));
+        let continueQueue = false;
+        try {
+            const {data} = await axios.patch(
+                route('estudiante.evaluaciones.borrador', attemptId),
+                {id_preg: Number(key), id_alt: alternativeId, version},
+                {headers: {Accept: 'application/json'}, timeout: 15000},
+            );
+            if (!mountedRef.current || activeRef.current?.id_eval_apl !== attemptId) return;
+            versionsRef.current[key] = Number(data.respuesta.version);
+            confirmedRef.current[key] = Number(data.respuesta.id_alt);
+            setSavedAnswers({...confirmedRef.current});
+            syncClock(data.tiempo);
+            continueQueue = true;
+            setSaveStates((current) => ({...current, [key]: queuedRef.current.has(key) ? 'pendiente' : 'guardado'}));
+        } catch (error) {
+            if (!mountedRef.current || activeRef.current?.id_eval_apl !== attemptId) return;
+            if (error.response?.status === 409) {
+                const actual = error.response.data.respuesta;
+                versionsRef.current[key] = Number(actual?.version || 0);
+                queuedRef.current.delete(key);
+                const restored = {...answersRef.current};
+                if (actual?.id_alt != null) {
+                    confirmedRef.current[key] = Number(actual.id_alt);
+                    restored[key] = Number(actual.id_alt);
+                } else {
+                    delete confirmedRef.current[key];
+                    delete restored[key];
+                }
+                answersRef.current = restored;
+                setAnswers(restored);
+                setSavedAnswers({...confirmedRef.current});
+                setSaveStates((current) => ({...current, [key]: 'conflicto'}));
+                setSaveErrors((current) => ({...current, [key]: 'Se recuperó la selección confirmada en otra solicitud. Revisa y selecciona de nuevo si quieres cambiarla.'}));
+            } else {
+                queuedRef.current.set(key, answersRef.current[key]);
+                setSaveStates((current) => ({...current, [key]: 'error'}));
+                const message = Object.values(error.response?.data?.errors || {}).flat()[0]
+                    || 'No se confirmó el guardado. Comprueba tu conexión y reintenta.';
+                setSaveErrors((current) => ({...current, [key]: message}));
+                if (error.response?.data?.errors?.evaluacion) {
+                    router.reload({only: ['evaluacionActiva', 'resultado', 'historial', 'cierrePendiente']});
+                }
+            }
+        } finally {
+            if (mountedRef.current && activeRef.current?.id_eval_apl === attemptId) {
+                savingRef.current.delete(key);
+                if (continueQueue && queuedRef.current.has(key) && secondsRef.current > 0) void flushQuestion(key);
+            }
+        }
+    }
 
     const start = () => {
-        if (
-            !selected ||
-            accessRestricted ||
-            !postulanteVinculado ||
-            !estructuraResultadosDisponible
-        ) {
-            return;
-        }
-
-        router.post(
-            route('estudiante.evaluaciones.iniciar', selected.id_plan),
-            { tipo_eval_apl: selected.dificultad_plan },
-            {
-                preserveScroll: true,
-                onStart: () => setProcessing(true),
-                onFinish: () => setProcessing(false),
-            },
+        if (!selected || accessRestricted || !postulanteVinculado || !estructuraResultadosDisponible) return;
+        router.post(route('estudiante.evaluaciones.iniciar', selected.id_plan),
+            {tipo_eval_apl: selected.dificultad_plan},
+            {preserveScroll: true, onStart: () => {processingRef.current = true; setProcessing(true);}, onFinish: () => {processingRef.current = false; setProcessing(false);}},
         );
     };
 
-    const submit = () => {
-        if (!evaluacionActiva || processing) {
+    function submit(expired = false, retry = false) {
+        const active = activeRef.current;
+        if (!active || processingRef.current) return;
+        if (!expired && (savingRef.current.size || queuedRef.current.size || pendingCount
+            || answeredCount < totalQuestions || !totalQuestions)) return;
+        if (expired && autoCloseRef.current && !retry) return;
+        processingRef.current = true;
+        setProcessing(true);
+        setCloseError('');
+        const finish = () => {
+            processingRef.current = false;
+            if (mountedRef.current) setProcessing(false);
+        };
+        if (!expired) {
+            router.post(route('estudiante.evaluaciones.enviar', active.id_eval_apl), {}, {
+                preserveScroll: true, onFinish: finish,
+            });
             return;
         }
-
-        const responses = evaluacionActiva.preguntas
-            .filter((question) => answers[question.id_preg])
-            .map((question) => ({
-                id_preg: question.id_preg,
-                id_alt: answers[question.id_preg],
-            }));
-
-        router.post(
-            route(
-                'estudiante.evaluaciones.enviar',
-                evaluacionActiva.id_eval_apl,
-            ),
-            {
-                respuestas: responses,
-                tiempo_total_segundos: Math.max(
-                    0,
-                    durationSeconds - secondsLeft,
-                ),
-            },
-            {
-                preserveScroll: true,
-                onStart: () => setProcessing(true),
-                onFinish: () => setProcessing(false),
-            },
-        );
-    };
+        autoCloseRef.current = true;
+        axios.post(route('estudiante.evaluaciones.vencimiento', active.id_eval_apl), {}, {
+            headers: {Accept: 'application/json'}, timeout: 15000,
+        }).then(({data}) => {
+            if (!mountedRef.current || activeRef.current?.id_eval_apl !== active.id_eval_apl) return;
+            router.get(route('estudiante.evaluaciones'), {resultado: data.id_eval_apl}, {onFinish: finish});
+        }).catch((error) => {
+            if (!mountedRef.current) return;
+            const timing = error.response?.data?.tiempo;
+            if (timing?.segundos_restantes > 0) {
+                syncClock(timing, true);
+                autoCloseRef.current = false;
+            } else {
+                setCloseError(Object.values(error.response?.data?.errors || {}).flat()[0]
+                    || 'No se pudo confirmar el cierre. Reintenta al recuperar la conexión.');
+            }
+            finish();
+        });
+    }
 
     return (
         <AuthenticatedLayout
@@ -173,6 +327,17 @@ export default function Evaluaciones({
                 {flash?.success && (
                     <div className="rounded-2xl border border-brand-success/20 bg-brand-success/10 p-4 text-sm font-semibold text-brand-success">
                         {flash.success}
+                    </div>
+                )}
+
+                {evaluacionActiva && (cierrePendiente || closeError) && (
+                    <div role="alert" className="rounded-2xl border border-brand-danger/20 bg-brand-danger/10 p-4 text-sm text-brand-danger">
+                        <p>Cierre pendiente: {cierrePendiente || closeError}</p>
+                        {secondsLeft <= 0 && (
+                            <button type="button" onClick={() => submit(true, true)} disabled={processing} className="mt-3 font-bold underline disabled:opacity-50">
+                                Reintentar cierre
+                            </button>
+                        )}
                     </div>
                 )}
 
@@ -348,8 +513,8 @@ export default function Evaluaciones({
                                         {evaluacionActiva.plantilla.nombre_plan}
                                     </p>
                                     <p className="mt-1 text-xs text-text-muted">
-                                        {answeredCount} de {totalQuestions}{' '}
-                                        respuestas registradas
+                                        {savedCount} de {totalQuestions}{' '}
+                                        respuestas guardadas
                                     </p>
                                 </div>
                                 <span className="inline-flex items-center gap-2 rounded-xl bg-brand-warning/10 px-4 py-2 font-black text-brand-warning">
@@ -360,17 +525,25 @@ export default function Evaluaciones({
                             <Progress
                                 value={
                                     totalQuestions
-                                        ? (answeredCount / totalQuestions) * 100
+                                        ? (savedCount / totalQuestions) * 100
                                         : 0
                                 }
                                 className="mt-4 h-2"
                             />
+                            <p role="status" aria-live="polite" className="mt-3 text-xs text-text-muted">
+                                {secondsLeft <= 0
+                                    ? (processing ? 'Tiempo agotado. Finalizando con lo guardado…' : 'Tiempo agotado. No se admiten cambios.')
+                                    : pendingCount > 0
+                                      ? 'Hay selecciones pendientes de confirmación. No se mostrarán como guardadas hasta recibir respuesta.'
+                                      : 'Cada selección confirmada se recupera al recargar. Al vencer, las omitidas reciben cero puntos.'}
+                            </p>
                         </div>
 
                         <div className="space-y-5">
                             {evaluacionActiva.preguntas.map((pregunta, index) => (
                                 <Card
                                     key={pregunta.id_preg}
+                                    data-testid={`pregunta-${pregunta.id_preg}`}
                                     className="overflow-hidden border-brand-border bg-brand-card"
                                 >
                                     <CardHeader>
@@ -406,15 +579,8 @@ export default function Evaluaciones({
                                                             alternativa.id_alt
                                                         }
                                                         type="button"
-                                                        onClick={() =>
-                                                            setAnswers(
-                                                                (current) => ({
-                                                                    ...current,
-                                                                    [pregunta.id_preg]:
-                                                                        alternativa.id_alt,
-                                                                }),
-                                                            )
-                                                        }
+                                                        onClick={() => selectAnswer(pregunta.id_preg, alternativa.id_alt)}
+                                                        disabled={processing || secondsLeft <= 0 || accessRestricted}
                                                         className={`flex items-start gap-3 rounded-xl border p-4 text-left text-sm transition ${
                                                             checked
                                                                 ? 'border-brand-secondary bg-brand-secondary/10 text-brand-secondary'
@@ -441,6 +607,20 @@ export default function Evaluaciones({
                                                 );
                                             },
                                         )}
+                                        <div aria-live="polite" className="text-xs text-text-muted">
+                                            {saveStates[pregunta.id_preg] === 'guardado' ? 'Guardado'
+                                                : saveStates[pregunta.id_preg] === 'guardando' ? 'Guardando…'
+                                                : saveStates[pregunta.id_preg] === 'pendiente' ? 'Pendiente de guardar'
+                                                : saveStates[pregunta.id_preg] === 'error' ? 'Sin guardar'
+                                                : saveStates[pregunta.id_preg] === 'conflicto' ? 'Selección recuperada: revisar'
+                                                : 'Sin respuesta'}
+                                            {saveErrors[pregunta.id_preg] && <p className="mt-1 text-brand-danger">{saveErrors[pregunta.id_preg]}</p>}
+                                            {['error', 'conflicto'].includes(saveStates[pregunta.id_preg]) && answers[pregunta.id_preg] && secondsLeft > 0 && (
+                                                <button type="button" onClick={() => selectAnswer(pregunta.id_preg, answers[pregunta.id_preg])} disabled={processing || accessRestricted} className="mt-2 font-bold underline">
+                                                    Reintentar guardado
+                                                </button>
+                                            )}
+                                        </div>
                                     </CardContent>
                                 </Card>
                             ))}
@@ -450,9 +630,10 @@ export default function Evaluaciones({
                         <div className="flex justify-end">
                             <button
                                 type="button"
-                                onClick={submit}
+                                onClick={() => submit(false)}
                                 disabled={
                                     processing ||
+                                    pendingCount > 0 || secondsLeft <= 0 || accessRestricted ||
                                     answeredCount < totalQuestions
                                 }
                                 className="inline-flex items-center gap-2 rounded-xl bg-brand-secondary px-6 py-3 text-sm font-bold text-white transition hover:bg-brand-secondary/90 disabled:cursor-not-allowed disabled:opacity-50"

@@ -9,7 +9,9 @@ use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 class EvaluacionAplicadaRepository
 {
@@ -87,6 +89,7 @@ class EvaluacionAplicadaRepository
             'plantilla.preguntas.alternativas' => fn ($query) => $query
                 ->where('estado_alt', 'activo')
                 ->orderBy('orden_alt'),
+            'respuestas',
         ]);
 
         return [
@@ -94,11 +97,10 @@ class EvaluacionAplicadaRepository
             'codigo_eval_apl' => $evaluacion->codigo_eval_apl,
             'fecha_inicio_eval_apl' => $evaluacion->fecha_inicio_eval_apl,
             'estado_eval_apl' => $evaluacion->estado_eval_apl,
-            'segundos_restantes' => max(
-                0,
-                ((int) ($evaluacion->plantilla->duracion_minutos_plan ?: 60) * 60)
-                    - (int) $evaluacion->fecha_inicio_eval_apl?->diffInSeconds(now()),
-            ),
+            ...$this->tiempo($evaluacion),
+            'borrador' => $evaluacion->respuestas->map(
+                fn ($respuesta) => app(RespuestaEvaluacionRepository::class)->borradorPublico($respuesta),
+            )->values(),
             'plantilla' => [
                 'id_plan' => $evaluacion->plantilla->id_plan,
                 'nombre_plan' => $evaluacion->plantilla->nombre_plan,
@@ -123,6 +125,29 @@ class EvaluacionAplicadaRepository
                     ])->values(),
                 ],
             )->values(),
+        ];
+    }
+
+    public function vencimiento(EvaluacionAplicada $evaluacion): Carbon
+    {
+        $evaluacion->loadMissing('plantilla');
+        if (! $evaluacion->plantilla || ! $evaluacion->fecha_inicio_eval_apl) {
+            throw ValidationException::withMessages(['evaluacion' => 'No se puede determinar el plazo de la evaluación.']);
+        }
+
+        return $evaluacion->fecha_inicio_eval_apl->copy()
+            ->addMinutes((int) ($evaluacion->plantilla->duracion_minutos_plan ?: 60));
+    }
+
+    public function tiempo(EvaluacionAplicada $evaluacion): array
+    {
+        $ahora = now();
+        $vence = $this->vencimiento($evaluacion);
+
+        return [
+            'fecha_vencimiento' => $vence->toISOString(),
+            'servidor_ahora' => $ahora->toISOString(),
+            'segundos_restantes' => max(0, (int) ceil($ahora->diffInSeconds($vence, false))),
         ];
     }
 

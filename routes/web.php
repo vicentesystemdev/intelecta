@@ -7,8 +7,8 @@ use App\Domains\Institucional\Models\Colegio;
 use App\Http\Controllers\Admin\BitacoraSistemaController;
 use App\Http\Controllers\Admin\RolPermisoController;
 use App\Http\Controllers\Admin\UsuarioController;
-use App\Http\Controllers\AreaConocimientoController;
 use App\Http\Controllers\Analisis\ObservatorioController;
+use App\Http\Controllers\AreaConocimientoController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Estudiante\SeguimientoAcademicoController;
 use App\Http\Controllers\EvaluacionAplicadaController;
@@ -442,6 +442,13 @@ Route::middleware('auth')->group(function () {
     )
         ->middleware(['verified', EnsureStudentAccess::class])
         ->name('estudiante.evaluaciones.enviar');
+
+    Route::patch('/estudiante/evaluaciones/{evaluacion}/borrador', [EvaluacionAplicadaController::class, 'guardarBorrador'])
+        ->middleware(['verified', EnsureStudentAccess::class])
+        ->name('estudiante.evaluaciones.borrador');
+    Route::post('/estudiante/evaluaciones/{evaluacion}/vencimiento', [EvaluacionAplicadaController::class, 'cerrarVencida'])
+        ->middleware(['verified', EnsureStudentAccess::class])
+        ->name('estudiante.evaluaciones.vencimiento');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
