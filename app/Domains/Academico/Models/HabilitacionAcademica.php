@@ -6,6 +6,7 @@ use App\Domains\Postulantes\Models\Postulante;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
@@ -20,6 +21,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'habilitado_simulacros_hab',
     'habilitado_reportes_hab',
     'observacion_hab',
+    'procedencia_control_hab',
 ])]
 class HabilitacionAcademica extends Model
 {
@@ -53,5 +55,10 @@ class HabilitacionAcademica extends Model
     public function matricula(): BelongsTo
     {
         return $this->belongsTo(MatriculaAcademica::class, 'id_mat', 'id_mat');
+    }
+
+    public function decisiones(): HasMany
+    {
+        return $this->hasMany(DecisionHabilitacion::class, 'id_hab', 'id_hab');
     }
 }

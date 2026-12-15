@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Domains\Academico\Models\HabilitacionAcademica;
+use App\Domains\Academico\Services\HabilitacionEfectivaService;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Postulantes\Models\Postulante;
 use App\Domains\Resultados\Actions\EnviarRespuestasEvaluacionAction;
@@ -52,6 +52,7 @@ class EvaluacionAplicadaController extends Controller
                 ->first();
 
             $resultadoModel = null;
+            $habilitacion = $this->habilitacion($postulante, $evaluacion?->id_sim);
             if ($evaluacion && ! $request->integer('resultado')) {
                 try {
                     if ($service->estaVencida($evaluacion)) {
@@ -76,7 +77,7 @@ class EvaluacionAplicadaController extends Controller
 
             $historial = $repository->recentForPostulante($postulante->id_post);
             $evaluacion = $evaluacion
-                ? $repository->portalEvaluation($evaluacion)
+                ? [...$repository->portalEvaluation($evaluacion), 'id_sim' => $evaluacion->id_sim]
                 : null;
             $resultado = $resultadoModel
                 ? $repository->result($resultadoModel)
@@ -103,7 +104,7 @@ class EvaluacionAplicadaController extends Controller
     ): RedirectResponse {
         $this->ensureResultsSchema();
         $postulante = $request->user()->postulante;
-        $this->ensureEnabled($postulante, $request->filled('id_sim'));
+        abort_unless($postulante, 422);
         $evaluacion = $action->execute(
             postulante: $postulante,
             plantilla: $plantilla,
@@ -139,10 +140,9 @@ class EvaluacionAplicadaController extends Controller
         abort_unless($request->user()?->hasRole('Estudiante'), 403);
         $postulante = $request->user()->postulante;
         if (! $postulante) {
-            $this->ensureEnabled(null);
+            throw ValidationException::withMessages(['postulante' => 'Tu cuenta no está vinculada a un postulante académico activo.']);
         }
         $evaluacion = $postulante->evaluacionesAplicadas()->findOrFail($evaluacion);
-        $this->ensureEnabled($postulante, filled($evaluacion->id_sim));
         // Compatibilidad con el envío convencional anterior. El nuevo portal
         // finaliza el borrador confirmado sin reenviar selecciones locales.
         $validated = [];
@@ -164,9 +164,8 @@ class EvaluacionAplicadaController extends Controller
     ): JsonResponse {
         $this->ensureResultsSchema();
         $postulante = $request->user()->postulante;
-        $this->ensureEnabled($postulante);
+        abort_unless($postulante, 422);
         $evaluacion = $postulante->evaluacionesAplicadas()->findOrFail($evaluacion);
-        $this->ensureEnabled($postulante, filled($evaluacion->id_sim));
         $resultado = $service->guardarBorrador($evaluacion, $postulante, $request->validated());
 
         return response()->json($resultado, $resultado['guardada'] ? 200 : 409);
@@ -239,45 +238,16 @@ class EvaluacionAplicadaController extends Controller
         });
     }
 
-    private function habilitacion(?Postulante $postulante): ?HabilitacionAcademica
+    private function habilitacion(?Postulante $postulante, ?int $simulacroId = null): array
     {
-        if (! $postulante || ! Schema::hasTable('habilitaciones_academicas')) {
-            return null;
+        $resolver = app(HabilitacionEfectivaService::class);
+        $hab = $resolver->contextual($postulante, $simulacroId);
+        if ($hab) {
+            return $resolver->presentar($hab)->only(['estado_hab', 'motivo_hab', 'habilitado_evaluaciones_hab', 'habilitado_simulacros_hab', 'habilitado_reportes_hab']);
         }
 
-        return HabilitacionAcademica::query()
-            ->where('id_post', $postulante->id_post)
-            ->latest('id_hab')
-            ->first([
-                'estado_hab',
-                'motivo_hab',
-                'habilitado_evaluaciones_hab',
-                'habilitado_simulacros_hab',
-                'habilitado_reportes_hab',
-            ]);
-    }
-
-    private function ensureEnabled(?Postulante $postulante, bool $simulacro = false): void
-    {
-        if (! $postulante || $postulante->estado_post !== 'activo') {
-            throw ValidationException::withMessages([
-                'postulante' => 'Tu cuenta no está vinculada a un postulante académico activo.',
-            ]);
-        }
-
-        $habilitacion = $this->habilitacion($postulante);
-
-        if ($habilitacion?->habilitado_evaluaciones_hab === false) {
-            throw ValidationException::withMessages([
-                'habilitacion' => 'Tu acceso a evaluaciones se encuentra temporalmente restringido. Consulta con administración académica.',
-            ]);
-        }
-
-        if ($simulacro && $habilitacion?->habilitado_simulacros_hab === false) {
-            throw ValidationException::withMessages([
-                'habilitacion' => 'Tu acceso a simulacros se encuentra temporalmente restringido. Consulta con administración académica.',
-            ]);
-        }
+        return ['estado_hab' => 'restringido', 'motivo_hab' => 'CONTEXTO_NO_VERIFICABLE',
+            'habilitado_evaluaciones_hab' => false, 'habilitado_simulacros_hab' => false, 'habilitado_reportes_hab' => false];
     }
 
     private function ensureResultsSchema(): void

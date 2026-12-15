@@ -2,11 +2,17 @@
 
 namespace Tests\Feature\Resultados;
 
+use App\Domains\Academico\DTOs\DecisionHabilitacionData;
 use App\Domains\Academico\Models\GrupoAcademico;
+use App\Domains\Academico\Models\HabilitacionAcademica;
 use App\Domains\Academico\Models\InscripcionAcademica;
+use App\Domains\Academico\Models\MatriculaAcademica;
 use App\Domains\Academico\Models\ProgramaAcademico;
 use App\Domains\Academico\Models\RendimientoPostulante;
 use App\Domains\Academico\Models\SimulacroProgramado;
+use App\Domains\Academico\Repositories\HabilitacionAcademicaRepository;
+use App\Domains\Academico\Services\HabilitacionAcademicaService;
+use App\Domains\Academico\Services\HabilitacionEfectivaService;
 use App\Domains\Evaluaciones\DTOs\PlantillaEvaluacionData;
 use App\Domains\Evaluaciones\Models\Alternativa;
 use App\Domains\Evaluaciones\Models\AreaConocimiento;
@@ -17,10 +23,12 @@ use App\Domains\Evaluaciones\Models\Tema;
 use App\Domains\Evaluaciones\Services\PlantillaEvaluacionService;
 use App\Domains\Postulantes\Models\Postulante;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
+use App\Domains\Resultados\Services\EvaluacionAplicadaService;
 use App\Models\User;
 use Database\Seeders\RolesAndUsersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -81,6 +89,10 @@ class ResultadosTrazablesTest extends TestCase
             'estado_post' => 'activo',
         ]);
         $this->postulante->user()->associate($this->student)->save();
+        $programaContexto = ProgramaAcademico::create(['nombre_prog' => 'Contexto DEV-01', 'codigo_prog' => 'CTX-DEV01', 'estado_prog' => 'activo']);
+        $inscripcionContexto = InscripcionAcademica::create(['id_post' => $this->postulante->id_post, 'id_prog' => $programaContexto->id_prog, 'fecha_inscripcion' => today(), 'estado_inscripcion' => 'activo']);
+        $matriculaContexto = MatriculaAcademica::create(['id_insc' => $inscripcionContexto->id_insc, 'id_post' => $this->postulante->id_post, 'id_prog' => $programaContexto->id_prog, 'fecha_matricula_mat' => today(), 'monto_matricula_mat' => 100, 'estado_matricula_mat' => 'activa']);
+        app(HabilitacionAcademicaRepository::class)->syncForMatricula($matriculaContexto);
 
         $materia = Materia::create([
             'codigo_mat' => 'MAT',
@@ -308,13 +320,15 @@ class ResultadosTrazablesTest extends TestCase
             'capacidad_grupo' => 10,
             'estado_grupo' => 'activo',
         ]);
-        InscripcionAcademica::create([
+        $inscripcionSimulacro = InscripcionAcademica::create([
             'id_prog' => $programa->id_prog,
             'id_grupo' => $grupoPropio->id_grupo,
             'id_post' => $this->postulante->id_post,
             'fecha_inscripcion' => today(),
             'estado_inscripcion' => 'activo',
         ]);
+        $matriculaSimulacro = MatriculaAcademica::create(['id_insc' => $inscripcionSimulacro->id_insc, 'id_post' => $this->postulante->id_post, 'id_prog' => $programa->id_prog, 'id_grupo' => $grupoPropio->id_grupo, 'fecha_matricula_mat' => today(), 'monto_matricula_mat' => 100, 'estado_matricula_mat' => 'activa']);
+        app(HabilitacionAcademicaRepository::class)->syncForMatricula($matriculaSimulacro);
         $ajeno = SimulacroProgramado::create([
             'id_prog' => $programa->id_prog,
             'id_grupo' => $grupoAjeno->id_grupo,
@@ -586,6 +600,38 @@ class ResultadosTrazablesTest extends TestCase
         $this->post(route('estudiante.evaluaciones.enviar', $evaluacion))->assertRedirect();
         app(PlantillaEvaluacionService::class)->update($this->plantilla, $data);
         $this->assertSame(45, (int) $this->plantilla->fresh()->duracion_minutos_plan);
+    }
+
+    public function test_inc01a_ac15_pt02_pt03_new_restriction_blocks_writes_but_not_expiry_closure(): void
+    {
+        $evaluation = $this->createOpenEvaluation();
+        $this->actingAs($this->student);
+        $this->guardar($evaluation)->assertOk();
+        $hab = HabilitacionAcademica::where('id_post', $this->postulante->id_post)->sole();
+        app(HabilitacionAcademicaService::class)->decidir($hab,
+            DecisionHabilitacionData::fromArray([
+                'operacion' => 'restriccion', 'operacion_uuid' => (string) Str::uuid(),
+                'actividad' => 'evaluaciones', 'motivo' => 'Restricción posterior al borrador',
+                'vigente_desde_utc' => now()->addSecond()->toIso8601String(),
+            ]), $this->administrator);
+        $this->travel(2)->seconds();
+        // Acceso comprobado dentro del servicio aun sin pasar por el controlador.
+        try {
+            app(EvaluacionAplicadaService::class)->guardarBorrador($evaluation, $this->postulante,
+                ['id_preg' => $this->pregunta->id_preg, 'id_alt' => $this->correcta->id_alt, 'version' => 1]);
+            $this->fail('Se admitió una escritura restringida.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('habilitacion', $exception->errors());
+        }
+        $this->postJson(route('estudiante.evaluaciones.enviar', $evaluation))->assertUnprocessable();
+        $this->assertDatabaseHas('respuestas_evaluacion', ['id_eval_apl' => $evaluation->id_eval_apl, 'id_alt' => $this->correcta->id_alt, 'intentos_resp' => 1]);
+        $this->travel(31)->minutes();
+        $this->postJson(route('estudiante.evaluaciones.vencimiento', $evaluation))->assertOk();
+        $this->postJson(route('estudiante.evaluaciones.vencimiento', $evaluation))->assertOk();
+        $this->assertSame('finalizada', $evaluation->fresh()->estado_eval_apl);
+        $this->assertDatabaseCount('respuestas_evaluacion', 1);
+        $this->assertSame(1, DB::table('bitacora_sistema')->where('accion', 'finalizar_evaluacion')->count());
+        $this->assertFalse(app(HabilitacionEfectivaService::class)->resolver($hab->fresh())['efectivo']['evaluaciones']);
     }
 
     private function guardar(EvaluacionAplicada $evaluacion, ?Alternativa $alternativa = null, int $version = 0): TestResponse

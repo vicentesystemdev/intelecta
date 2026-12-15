@@ -5,10 +5,11 @@ namespace App\Domains\Reportes\Services;
 use App\Domains\Academico\Models\AsistenciaAcademica;
 use App\Domains\Academico\Models\MatriculaAcademica;
 use App\Domains\Academico\Models\RendimientoPostulante;
+use App\Domains\Academico\Services\HabilitacionEfectivaService;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
-use Illuminate\Support\Carbon;
 
 class ReporteExportacionService
 {
@@ -61,7 +62,7 @@ class ReporteExportacionService
     {
         abort_unless(isset(self::TIPOS[$tipo]), 404);
 
-        return self::TIPOS[$tipo]['archivo'] . '.' . ltrim($extension, '.');
+        return self::TIPOS[$tipo]['archivo'].'.'.ltrim($extension, '.');
     }
 
     public function obtenerColumnas(string $tipo): array
@@ -107,6 +108,8 @@ class ReporteExportacionService
                 'estado_cuotas' => 'Estado de cuotas',
                 'habilitacion' => 'Habilitacion academica',
                 'acceso_evaluaciones' => 'Acceso a evaluaciones',
+                'acceso_simulacros' => 'Acceso a simulacros',
+                'acceso_reportes' => 'Acceso a reportes',
                 'observacion' => 'Observacion',
             ],
             default => [],
@@ -131,17 +134,17 @@ class ReporteExportacionService
         return match ($tipo) {
             'rendimiento' => [
                 'Registros' => $filas->count(),
-                'Promedio institucional' => $this->promedio($filas, 'promedio') . '%',
-                'Asistencia promedio' => $this->promedio($filas, 'asistencia') . '%',
+                'Promedio institucional' => $this->promedio($filas, 'promedio').'%',
+                'Asistencia promedio' => $this->promedio($filas, 'asistencia').'%',
             ],
             'evaluaciones' => [
                 'Evaluaciones finalizadas' => $filas->count(),
-                'Promedio general' => $this->promedio($filas, 'porcentaje') . '%',
+                'Promedio general' => $this->promedio($filas, 'porcentaje').'%',
                 'Puntaje promedio' => $this->promedio($filas, 'puntaje'),
             ],
             'asistencia' => [
                 'Registros consolidados' => $filas->count(),
-                'Asistencia promedio' => $this->promedio($filas, 'porcentaje') . '%',
+                'Asistencia promedio' => $this->promedio($filas, 'porcentaje').'%',
                 'Ausencias registradas' => $filas->sum(fn (array $fila) => (int) $fila['ausentes']),
             ],
             'habilitacion' => [
@@ -201,7 +204,7 @@ class ReporteExportacionService
                 'postulante' => $this->nombrePostulante($evaluacion->postulante),
                 'plantilla' => $evaluacion->plantilla?->nombre_plan ?? 'Sin plantilla',
                 'tipo' => $evaluacion->tipo_eval_apl ?? 'Evaluacion academica',
-                'puntaje' => $this->numero($evaluacion->puntaje_total_eval_apl) . ' / ' . $this->numero($evaluacion->puntaje_maximo_eval_apl),
+                'puntaje' => $this->numero($evaluacion->puntaje_total_eval_apl).' / '.$this->numero($evaluacion->puntaje_maximo_eval_apl),
                 'porcentaje' => $this->numero($evaluacion->porcentaje_eval_apl),
                 'estado' => $evaluacion->estado_eval_apl,
                 'fecha_finalizacion' => $this->fecha($evaluacion->fecha_fin_eval_apl),
@@ -251,7 +254,8 @@ class ReporteExportacionService
             ->map(function (MatriculaAcademica $matricula) {
                 $cuotas = $matricula->cuotas;
                 $estadoCuotas = $this->estadoCuotas($cuotas);
-                $habilitacion = $matricula->habilitacion;
+                $resolver = app(HabilitacionEfectivaService::class);
+                $habilitacion = $matricula->habilitacion ? $resolver->presentar($matricula->habilitacion) : null;
 
                 return [
                     'postulante' => $this->nombrePostulante($matricula->postulante),
@@ -260,7 +264,9 @@ class ReporteExportacionService
                     'estado_matricula' => $matricula->estado_matricula_mat ?? 'Sin registro',
                     'estado_cuotas' => $estadoCuotas,
                     'habilitacion' => $habilitacion?->estado_hab ?? 'Sin registro',
-                    'acceso_evaluaciones' => $habilitacion?->habilitado_evaluaciones_hab === false ? 'Restringido' : 'Habilitado',
+                    'acceso_evaluaciones' => $habilitacion?->habilitado_evaluaciones_hab === true ? 'Habilitado' : 'Restringido',
+                    'acceso_simulacros' => $habilitacion?->habilitado_simulacros_hab === true ? 'Habilitado' : 'Restringido',
+                    'acceso_reportes' => $habilitacion?->habilitado_reportes_hab === true ? 'Habilitado' : 'Restringido',
                     'observacion' => $habilitacion?->motivo_hab
                         ?: ($habilitacion?->observacion_hab ?: ($matricula->observacion_mat ?: 'Sin observacion')),
                 ];
@@ -294,7 +300,7 @@ class ReporteExportacionService
             return 'Sin postulante';
         }
 
-        return trim(($postulante->nombres_post ?? '') . ' ' . ($postulante->apellidos_post ?? '')) ?: 'Sin nombre registrado';
+        return trim(($postulante->nombres_post ?? '').' '.($postulante->apellidos_post ?? '')) ?: 'Sin nombre registrado';
     }
 
     private function fecha($valor): string

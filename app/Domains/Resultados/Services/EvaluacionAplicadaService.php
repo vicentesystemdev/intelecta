@@ -5,6 +5,7 @@ namespace App\Domains\Resultados\Services;
 use App\Domains\Academico\Models\InscripcionAcademica;
 use App\Domains\Academico\Models\SimulacroProgramado;
 use App\Domains\Academico\Services\ContextoAcademicoService;
+use App\Domains\Academico\Services\HabilitacionEfectivaService;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Evaluaciones\Services\ConsistenciaEvaluacionService;
 use App\Domains\Postulantes\Models\Postulante;
@@ -69,6 +70,9 @@ class EvaluacionAplicadaService
             if ($simulacro) {
                 $this->validarInscripcionSimulacro($simulacro, $postulante);
             }
+            if (! $historica) {
+                app(HabilitacionEfectivaService::class)->autorizar($postulante, $simulacroId ? 'simulacros' : 'evaluaciones', $simulacroId);
+            }
 
             $open = $this->evaluaciones->findOpen(
                 $postulante->id_post,
@@ -82,6 +86,9 @@ class EvaluacionAplicadaService
             $maximo = round((float) $preguntas->sum(
                 fn ($pregunta) => (float) ($pregunta->pivot?->puntaje_pp ?: $pregunta->puntaje_preg),
             ), 2);
+            if (! $historica) {
+                app(HabilitacionEfectivaService::class)->autorizar($postulante, $simulacroId ? 'simulacros' : 'evaluaciones', $simulacroId);
+            }
 
             return $this->evaluaciones->create(new EvaluacionAplicadaData(
                 postulanteId: $postulante->id_post,
@@ -108,6 +115,7 @@ class EvaluacionAplicadaService
             if ($this->estaVencida($evaluacion)) {
                 throw ValidationException::withMessages(['evaluacion' => 'El plazo terminó. No se admiten más cambios.']);
             }
+            app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim);
             $preguntas = $this->preguntasVigentes($evaluacion, $plantilla);
             $pregunta = $preguntas->get((int) $seleccion['id_preg']);
             $alternativa = $pregunta?->alternativas->firstWhere('id_alt', (int) $seleccion['id_alt']);
@@ -118,6 +126,8 @@ class EvaluacionAplicadaService
             if ($this->estaVencida($evaluacion)) {
                 throw ValidationException::withMessages(['evaluacion' => 'El plazo terminó. No se admiten más cambios.']);
             }
+
+            app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim);
 
             return [
                 ...$this->respuestas->guardarBorrador(
@@ -175,6 +185,10 @@ class EvaluacionAplicadaService
             $plantilla = $this->bloquearPlantilla($evaluacion);
             $preguntas = $this->preguntasVigentes($evaluacion, $plantilla);
             $vencida = $this->estaVencida($evaluacion);
+            // PT02: cerrar un intento vencido no concede acceso ni admite respuestas nuevas.
+            if (! $vencida) {
+                app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim);
+            }
             $persistidas = $evaluacion->respuestas()->withTrashed()->get()->keyBy('id_preg');
             if ($persistidas->contains(fn ($respuesta) => $respuesta->trashed())
                 || $persistidas->keys()->diff($preguntas->keys())->isNotEmpty()) {
@@ -216,6 +230,9 @@ class EvaluacionAplicadaService
 
             if (! $vencida && $this->estaVencida($evaluacion)) {
                 return $this->enviar($evaluacion, $postulante, new EnviarEvaluacionData([], null), $deteccion);
+            }
+            if (! $vencida) {
+                app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim);
             }
 
             foreach ($preguntas as $pregunta) {

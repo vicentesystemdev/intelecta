@@ -18,6 +18,7 @@ use App\Domains\Academico\Models\RendimientoPostulante;
 use App\Domains\Academico\Models\SimulacroProgramado;
 use App\Domains\Academico\Models\TutorAcademico;
 use App\Domains\Academico\Services\AmbitoDocenteService;
+use App\Domains\Academico\Services\HabilitacionEfectivaService;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Postulantes\Models\Postulante;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
@@ -26,6 +27,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator as Paginator;
 use Illuminate\Pagination\Paginator as PaginatorResolver;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
@@ -329,6 +331,8 @@ class AcademicoRepository
 
     public function rankingPortal(Postulante $postulante, int $perPage = 15): array
     {
+        $resolver = app(HabilitacionEfectivaService::class);
+        abort_unless($resolver->resolver($resolver->contextual($postulante))['efectivo']['reportes'], 403, 'Consulta de reportes restringida para este contexto.');
         $payload = $this->ranking([], $perPage);
         $ranking = $payload['ranking'];
         $positions = RendimientoPostulante::query()
@@ -508,6 +512,10 @@ class AcademicoRepository
 
     public function ficha(Postulante $postulante, ?User $user = null): array
     {
+        if (! $user && auth()->user()?->hasRole('Estudiante')) {
+            $resolver = app(HabilitacionEfectivaService::class);
+            abort_unless($resolver->resolver($resolver->contextual($postulante))['efectivo']['reportes'], 403, 'Consulta de reportes restringida para este contexto.');
+        }
         $teacher = $user && $this->ambito->esDocenteRestringido($user, 'ficha-academica.ver');
 
         if ($teacher) {
@@ -597,6 +605,12 @@ class AcademicoRepository
                 ->first();
 
             if ($matricula) {
+                $habContextual = app(HabilitacionEfectivaService::class)->contextual($postulante);
+                $habVista = $habContextual ? app(HabilitacionEfectivaService::class)->presentar($habContextual) : null;
+                if (! $user && $habVista) {
+                    $habVista->setAttribute('resolucion', Arr::only($habVista->getAttribute('resolucion'), ['automatico', 'efectivo', 'causas_bloqueo', 'siguiente_expiracion']));
+                    $habVista->setAttribute('observacion_hab', null);
+                }
                 $overdue = $matricula->cuotas->where('estado_cuota', 'vencida');
                 $pending = $matricula->cuotas->where('estado_cuota', 'pendiente');
                 $administracion = [
@@ -608,7 +622,8 @@ class AcademicoRepository
                         'monto_matricula_mat',
                         'observacion_mat',
                     ]),
-                    'habilitacion' => $matricula->habilitacion,
+                    'habilitacion' => $habVista,
+                    'resolucionHabilitacion' => $habVista?->getAttribute('resolucion') ?? app(HabilitacionEfectivaService::class)->resolver(null),
                     'estadoCuotas' => $overdue->isNotEmpty()
                         ? 'vencido'
                         : ($pending->isNotEmpty() ? 'pendiente' : 'al día'),

@@ -5,11 +5,16 @@ namespace App\Domains\Academico\Services;
 use App\Domains\Academico\DTOs\CuotaAcademicaData;
 use App\Domains\Academico\DTOs\MatriculaAcademicaData;
 use App\Domains\Academico\Models\CuotaAcademica;
+use App\Domains\Academico\Models\GrupoAcademico;
+use App\Domains\Academico\Models\HabilitacionAcademica;
 use App\Domains\Academico\Models\InscripcionAcademica;
 use App\Domains\Academico\Models\MatriculaAcademica;
+use App\Domains\Academico\Models\ProgramaAcademico;
 use App\Domains\Academico\Repositories\AcademicoRepository;
+use App\Domains\Academico\Repositories\DecisionHabilitacionRepository;
 use App\Domains\Academico\Repositories\HabilitacionAcademicaRepository;
 use App\Domains\Academico\Repositories\MatriculaCuotaRepository;
+use App\Domains\Postulantes\Models\Postulante;
 use App\Support\Validation\AcademicDatePolicy;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -39,9 +44,15 @@ class MatriculaCuotaService
         ?MatriculaAcademica $matricula = null,
     ): MatriculaAcademica {
         return DB::transaction(function () use ($data, $matricula) {
-            $locked = $matricula
-                ? MatriculaAcademica::query()->lockForUpdate()->findOrFail($matricula->getKey())
-                : null;
+            // Adquirir contexto en el mismo orden Grupo -> Programa -> Postulante
+            // que el inicio de un intento; después matrícula -> habilitación.
+            $contexto = InscripcionAcademica::findOrFail($data->inscripcionId);
+            if ($contexto->id_grupo) {
+                GrupoAcademico::withTrashed()->whereKey($contexto->id_grupo)->lockForUpdate()->first();
+            }
+            ProgramaAcademico::withTrashed()->whereKey($contexto->id_prog)->lockForUpdate()->first();
+            Postulante::withTrashed()->whereKey($contexto->id_post)->lockForUpdate()->first();
+            $locked = $matricula ? MatriculaAcademica::whereKey($matricula->getKey())->lockForUpdate()->firstOrFail() : null;
 
             if ($locked && $locked->id_insc !== $data->inscripcionId) {
                 throw ValidationException::withMessages([
@@ -133,12 +144,25 @@ class MatriculaCuotaService
     public function saveCuota(CuotaAcademicaData $data, ?CuotaAcademica $cuota = null): CuotaAcademica
     {
         return DB::transaction(function () use ($data, $cuota) {
+            $ids = collect([$data->matriculaId, $cuota?->id_mat])->filter()->unique()->sort()->values();
+            MatriculaAcademica::whereIn('id_mat', $ids)->orderBy('id_mat')->lockForUpdate()->get();
+            $habs = HabilitacionAcademica::whereIn('id_mat', $ids)->orderBy('id_hab')->lockForUpdate()->get();
+            foreach ($habs as $hab) {
+                app(DecisionHabilitacionRepository::class)->para($hab, true);
+            }
+            if ($cuota) {
+                $cuota = CuotaAcademica::whereKey($cuota->id_cuota)->lockForUpdate()->firstOrFail();
+                if (! $ids->contains($cuota->id_mat)) {
+                    throw ValidationException::withMessages(['id_mat' => 'La cuota cambió de contexto; recargue antes de continuar.']);
+                }
+            }
             $saved = $cuota
                 ? $this->repository->updateCuota($cuota, $data)
                 : $this->repository->createCuota($data);
 
-            $matricula = MatriculaAcademica::query()->findOrFail($saved->id_mat);
-            $this->habilitaciones->syncForMatricula($matricula);
+            foreach (MatriculaAcademica::whereIn('id_mat', $ids)->orderBy('id_mat')->get() as $matricula) {
+                $this->habilitaciones->syncForMatricula($matricula);
+            }
 
             return $saved;
         });

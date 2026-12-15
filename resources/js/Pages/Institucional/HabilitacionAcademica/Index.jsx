@@ -1,446 +1,80 @@
-import InputError from '@/Components/InputError';
-import { validationProps } from '@/lib/inputValidation';
-import {
-    EmptyInstitutional,
-    Field,
-    FlashMessage,
-    InstitutionalBanner,
-    InstitutionalStatus,
-    MetricTile,
-    SelectField,
-    TextareaField,
-    cardClass,
-    primaryButtonClass,
-    secondaryButtonClass,
-} from '@/Components/Institucional/InstitutionalUi';
-import ModalInstitucional from '@/Components/ModalInstitucional';
-import Pagination from '@/Components/Pagination';
 import AdminLayout from '@/Layouts/AdminLayout';
+import InputError from '@/Components/InputError';
+import Pagination from '@/Components/Pagination';
+import ModalInstitucional from '@/Components/ModalInstitucional';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import {
-    BookOpenCheck,
-    ClipboardCheck,
-    Clock3,
-    Eye,
-    FileChartColumn,
-    Pencil,
-    Search,
-    ShieldAlert,
-    ShieldCheck,
-} from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 
-const emptyHabilitacion = {
-    estado_hab: 'habilitado',
-    motivo_hab: '',
-    fecha_inicio_hab: '',
-    fecha_fin_hab: '',
-    habilitado_evaluaciones_hab: true,
-    habilitado_simulacros_hab: true,
-    habilitado_reportes_hab: true,
-    observacion_hab: '',
-};
+const activities = ['evaluaciones', 'simulacros', 'reportes'];
+const titles = { restriccion: 'Restringir actividad', excepcion: 'Excepción temporal por cuota vencida', revocar: 'Revocar decisión', conciliar: 'Conciliar las tres actividades' };
+const reasons = { RESTRICCION_MANUAL: 'Restricción manual vigente', LEGACY_SIN_CONCILIAR: 'Bloqueo histórico pendiente de conciliación', CUOTA_VENCIDA: 'Cuota vencida', MATRICULA_INACTIVA: 'Matrícula inactiva', CONTEXTO_NO_VERIFICABLE: 'Inscripción o contexto no verificable' };
+const field = 'w-full rounded-lg border border-brand-border bg-brand-card p-2 text-text-main';
+const button = 'rounded-lg border border-brand-border px-3 py-2 text-sm font-bold disabled:opacity-40';
+const local = t => t ? new Date(t).toLocaleString('es-BO', { timeZone: 'America/La_Paz' }) : 'Sin fin';
+const input = offset => new Date(Date.now() + offset).toLocaleString('sv-SE', { timeZone: 'America/La_Paz' }).replace(' ', 'T').slice(0, 16);
+const utc = value => value ? new Date(value + '-04:00').toISOString().replace(/\.\d{3}Z$/, '+00:00') : null;
 
-const studentName = (postulante) =>
-    `${postulante?.nombres_post || ''} ${postulante?.apellidos_post || ''}`.trim();
-
-function AccessFlag({ enabled, icon: Icon, children }) {
-    return (
-        <span
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
-                enabled
-                    ? 'border-brand-success/25 bg-brand-success/10 text-brand-success'
-                    : 'border-brand-border bg-brand-border/25 text-text-muted'
-            }`}
-        >
-            <Icon className="h-3.5 w-3.5" />
-            {children}
-        </span>
-    );
-}
-
-function AccessToggle({ label, description, checked, onChange, error }) {
-    return (
-        <label className="flex cursor-pointer items-start justify-between gap-4 rounded-2xl border border-brand-border p-4">
-            <span>
-                <span className="block text-sm font-bold text-text-main">{label}</span>
-                <span className="mt-1 block text-xs leading-5 text-text-muted">
-                    {description}
-                </span>
-            </span>
-            <input
-                aria-invalid={Boolean(error)}
-                type="checkbox"
-                checked={checked}
-                onChange={(event) => onChange(event.target.checked)}
-                className="mt-1 h-5 w-5 rounded border-brand-border text-brand-secondary focus:ring-brand-secondary"
-            />
-            <InputError message={error} />
-        </label>
-    );
-}
-
-export default function Index({
-    habilitaciones,
-    metricas = {},
-    programas = [],
-    grupos = [],
-    filtros = {},
-}) {
-    const { flash } = usePage().props;
-    const [filters, setFilters] = useState({
-        buscar: filtros.buscar || '',
-        id_prog: filtros.id_prog || '',
-        id_grupo: filtros.id_grupo || '',
-        estado_hab: filtros.estado_hab || '',
-    });
-    const [modal, setModal] = useState({ open: false, habilitacion: null });
-    const form = useForm(emptyHabilitacion);
-
-    const filteredGroups = useMemo(
-        () =>
-            filters.id_prog
-                ? grupos.filter(
-                      (grupo) => String(grupo.id_prog) === String(filters.id_prog),
-                  )
-                : grupos,
-        [filters.id_prog, grupos],
-    );
-
-    const openForm = (habilitacion) => {
+export default function Index({ habilitaciones, metricas = {}, programas = [], grupos = [], filtros = {} }) {
+    const { auth, flash } = usePage().props;
+    const superAdmin = auth.roles.includes('Super Administrador');
+    const canEdit = auth.permissions.includes('habilitacion-academica.editar') && (superAdmin || auth.roles.includes('Administrador'));
+    const [selected, setSelected] = useState(null);
+    const [filters, setFilters] = useState({ buscar: filtros.buscar || '', id_prog: filtros.id_prog || '', id_grupo: filtros.id_grupo || '', estado_hab: filtros.estado_hab || '' });
+    const form = useForm({ operacion: 'restriccion', operacion_uuid: '', actividad: 'evaluaciones', motivo: '', inicio: '', fin: '', decision_id: null, conciliacion: { evaluaciones: false, simulacros: false, reportes: false } });
+    function open(hab, op, decision = null) {
         form.clearErrors();
-        form.setData({
-            ...emptyHabilitacion,
-            ...habilitacion,
-            fecha_inicio_hab: habilitacion.fecha_inicio_hab?.slice(0, 10) || '',
-            fecha_fin_hab: habilitacion.fecha_fin_hab?.slice(0, 10) || '',
-            habilitado_evaluaciones_hab: Boolean(
-                habilitacion.habilitado_evaluaciones_hab,
-            ),
-            habilitado_simulacros_hab: Boolean(
-                habilitacion.habilitado_simulacros_hab,
-            ),
-            habilitado_reportes_hab: Boolean(
-                habilitacion.habilitado_reportes_hab,
-            ),
-        });
-        setModal({ open: true, habilitacion });
-    };
-
-    const submit = (event) => {
+        form.setData({ operacion: op, operacion_uuid: decision?.operacion_uuid || crypto.randomUUID(), actividad: 'evaluaciones', motivo: '', inicio: input(60000), fin: op === 'excepcion' ? input(3660000) : '', decision_id: decision?.id_dec_hab || null, conciliacion: Object.fromEntries(activities.map(a => [a, hab.resolucion?.legacy_valores?.[a] === true])) });
+        setSelected(hab);
+    }
+    function submit(event) {
         event.preventDefault();
-        form.patch(
-            route(
-                'admin.institucional.habilitacion.update',
-                modal.habilitacion.id_hab,
-            ),
-            {
-                preserveScroll: true,
-                onSuccess: () => setModal({ open: false, habilitacion: null }),
-            },
-        );
-    };
-
-    const applyFilters = (event) => {
-        event.preventDefault();
-        router.get(route('admin.institucional.habilitacion.index'), filters, {
-            preserveState: true,
-            replace: true,
-        });
-    };
-
-    const summary = [
-        ['Habilitados', metricas.habilitados ?? 0, ShieldCheck, 'success'],
-        ['Observados', metricas.observados ?? 0, Eye, 'warning'],
-        ['Restringidos', metricas.restringidos ?? 0, ShieldAlert, 'danger'],
-        ['Temporales', metricas.temporales ?? 0, Clock3, 'info'],
-    ];
-
-    return (
-        <AdminLayout
-            title="Habilitación Académica"
-            subtitle="Control institucional de acceso a evaluaciones, simulacros y reportes académicos."
-            wide
-        >
-            <Head title="Habilitación Académica" />
-            <InstitutionalBanner
-                eyebrow="Continuidad académica"
-                title="Habilitación Académica"
-                description="Consolide el estado académico-administrativo de cada postulante y gestione accesos de forma preventiva y no sancionatoria."
-                icon={ShieldCheck}
-            />
-            <FlashMessage message={flash?.success} />
-
-            <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {summary.map(([label, value, icon, tone]) => (
-                    <MetricTile
-                        key={label}
-                        label={label}
-                        value={value}
-                        icon={icon}
-                        tone={tone}
-                    />
-                ))}
-            </div>
-
-            <form
-                onSubmit={applyFilters}
-                className={`${cardClass} mb-5 grid gap-3 p-4 md:grid-cols-5`}
-            >
-                <label className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-text-muted" />
-                    <input
-                        className="h-10 w-full rounded-xl border border-brand-border bg-brand-card pl-9 pr-3 text-sm text-text-main"
-                        placeholder="Buscar postulante"
-                        value={filters.buscar}
-                        onChange={(event) =>
-                            setFilters({ ...filters, buscar: event.target.value })
-                        }
-                    />
-                </label>
-                <select
-                    className="rounded-xl border-brand-border bg-brand-card text-sm text-text-main"
-                    value={filters.id_prog}
-                    onChange={(event) =>
-                        setFilters({
-                            ...filters,
-                            id_prog: event.target.value,
-                            id_grupo: '',
-                        })
-                    }
-                >
-                    <option value="">Todos los programas</option>
-                    {programas.map((programa) => (
-                        <option key={programa.id_prog} value={programa.id_prog}>
-                            {programa.nombre_prog}
-                        </option>
-                    ))}
-                </select>
-                <select
-                    className="rounded-xl border-brand-border bg-brand-card text-sm text-text-main"
-                    value={filters.id_grupo}
-                    onChange={(event) =>
-                        setFilters({ ...filters, id_grupo: event.target.value })
-                    }
-                >
-                    <option value="">Todos los grupos</option>
-                    {filteredGroups.map((grupo) => (
-                        <option key={grupo.id_grupo} value={grupo.id_grupo}>
-                            {grupo.nombre_grupo}
-                        </option>
-                    ))}
-                </select>
-                <select
-                    className="rounded-xl border-brand-border bg-brand-card text-sm text-text-main"
-                    value={filters.estado_hab}
-                    onChange={(event) =>
-                        setFilters({ ...filters, estado_hab: event.target.value })
-                    }
-                >
-                    <option value="">Todos los estados</option>
-                    {['habilitado', 'observado', 'restringido', 'temporal'].map(
-                        (estado) => (
-                            <option key={estado} value={estado}>
-                                {estado}
-                            </option>
-                        ),
-                    )}
-                </select>
-                <button className={primaryButtonClass}>Filtrar</button>
+        form.transform(data => {
+            const payload = { operacion: data.operacion, operacion_uuid: data.operacion_uuid, motivo: data.motivo };
+            if (['restriccion', 'excepcion'].includes(data.operacion)) {
+                Object.assign(payload, { actividad: data.actividad, vigente_desde_utc: utc(data.inicio), vigente_hasta_utc: utc(data.fin) });
+                if (data.operacion === 'excepcion') payload.causa_codigo = 'CUOTA_VENCIDA';
+            }
+            if (data.operacion === 'revocar') payload.decision_id = data.decision_id;
+            if (data.operacion === 'conciliar') payload.conciliacion = data.conciliacion;
+            return payload;
+        }).post(route('admin.institucional.habilitacion.decisiones', selected.id_hab), { preserveScroll: true, onSuccess: () => setSelected(null) });
+    }
+    return <AdminLayout title="Habilitación Académica" subtitle="Estado automático, decisiones y acceso vigente por inscripción." wide>
+        <Head title="Habilitación Académica" />
+        {flash?.success && <p role="status" className="mb-4 rounded-lg bg-brand-success/10 p-4">{flash.success}</p>}
+        <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">{Object.entries(metricas).map(([key, count]) => <div key={key} className="rounded-xl border border-brand-border p-4"><strong>{count}</strong><p className="capitalize">{key}</p></div>)}</div>
+        <form className="mb-5 flex flex-wrap gap-3" onSubmit={e => { e.preventDefault(); router.get(route('admin.institucional.habilitacion.index'), filters); }}>
+            <input className={field + ' max-w-xs'} aria-label="Buscar postulante" placeholder="Buscar postulante" value={filters.buscar} onChange={e => setFilters({ ...filters, buscar: e.target.value })} />
+            <select className={field + ' max-w-xs'} aria-label="Programa" value={filters.id_prog} onChange={e => setFilters({ ...filters, id_prog: e.target.value, id_grupo: '' })}><option value="">Todos los programas</option>{programas.map(p => <option key={p.id_prog} value={p.id_prog}>{p.nombre_prog}</option>)}</select>
+            <select className={field + ' max-w-xs'} aria-label="Grupo" value={filters.id_grupo} onChange={e => setFilters({ ...filters, id_grupo: e.target.value })}><option value="">Todos los grupos</option>{grupos.filter(g => !filters.id_prog || String(g.id_prog) === String(filters.id_prog)).map(g => <option key={g.id_grupo} value={g.id_grupo}>{g.nombre_grupo}</option>)}</select>
+            <select className={field + ' max-w-xs'} aria-label="Estado efectivo" value={filters.estado_hab} onChange={e => setFilters({ ...filters, estado_hab: e.target.value })}><option value="">Todos los estados</option>{['habilitado', 'observado', 'restringido', 'temporal'].map(s => <option key={s}>{s}</option>)}</select>
+            <button className={button}>Filtrar</button><button type="button" className={button} onClick={() => router.reload({ only: ['habilitaciones', 'metricas'] })}>Actualizar vigencia</button>
+        </form>
+        <div className="grid gap-5 xl:grid-cols-2">{habilitaciones.data.map(hab => <article key={hab.id_hab} className="rounded-2xl border border-brand-border bg-brand-card p-5">
+            <h2 className="text-lg font-bold">{hab.postulante?.nombres_post} {hab.postulante?.apellidos_post}</h2>
+            <p>{hab.inscripcion?.programa?.nombre_prog} · {hab.inscripcion?.grupo?.nombre_grupo || 'Sin grupo'}</p>
+            <p className="my-3 font-semibold">{hab.resolucion?.procedencia === 'inc01a' ? 'Gestión explícita' : 'Origen histórico pendiente de conciliación'}</p>
+            <table className="w-full text-left text-sm"><thead><tr><th>Actividad</th><th>Automático</th><th>Efectivo</th></tr></thead><tbody>{activities.map(a => <tr key={a}><th className="py-2 capitalize">{a}</th><td>{hab.resolucion?.automatico ? (hab.resolucion.automatico.actividades[a] ? 'Permitido' : 'Restringido') : 'No verificable'}</td><td>{hab.resolucion?.efectivo?.[a] ? 'Permitido' : 'Restringido'}<p className="text-xs">{(hab.resolucion?.causas_bloqueo?.[a] || []).map(c => reasons[c] || 'Regularización pendiente').join(' · ')}</p></td></tr>)}</tbody></table>
+            <p className="my-3 text-xs">La vigencia se vuelve a comprobar al acceder. Próximo cambio: {local(hab.resolucion?.siguiente_expiracion)}.</p>
+            <h3 className="font-bold">Decisiones registradas</h3>
+            <ul className="my-3 space-y-2">{(hab.resolucion?.decisiones || []).map(d => <li key={d.id_dec_hab} className="rounded-lg bg-brand-bg p-3 text-sm"><strong>{d.tipo_decision === 'conciliacion_legacy' ? 'Conciliación histórica' : d.tipo_decision === 'restriccion' ? 'Restricción' : 'Excepción temporal'} · {d.actividad}</strong><p>{d.motivo}</p><p>{d.emitida_por_rol}, actor {d.emitida_por_user_id} · {local(d.vigente_desde_utc)} → {local(d.vigente_hasta_utc)}</p>{d.revocada_en_utc ? <p>Revocada: {local(d.revocada_en_utc)} · {d.motivo_revocacion}</p> : canEdit && (superAdmin || (d.tipo_decision === 'restriccion' && d.emitida_por_user_id === auth.user.id)) && <button className={button} type="button" onClick={() => open(hab, 'revocar', d)}>Revocar decisión</button>}</li>)}</ul>
+            {canEdit && <div className="flex flex-wrap gap-2"><button className={button} onClick={() => open(hab, 'restriccion')}>Restringir actividad</button>{superAdmin && <button className={button} onClick={() => open(hab, 'excepcion')}>Excepción por cuota vencida</button>}{superAdmin && hab.resolucion?.procedencia !== 'inc01a' && <button className={button} onClick={() => open(hab, 'conciliar')}>Conciliar historial</button>}</div>}
+        </article>)}</div>
+        {!habilitaciones.data.length && <p>No hay habilitaciones para estos filtros.</p>}
+        <Pagination links={habilitaciones.links} />
+        <ModalInstitucional open={Boolean(selected)} onOpenChange={value => { if (!value) setSelected(null); }} title={titles[form.data.operacion]} size="lg">
+            <form onSubmit={submit} className="space-y-4">
+                {['restriccion', 'excepcion'].includes(form.data.operacion) && <>
+                    <label className="block">Actividad<select className={field} value={form.data.actividad} onChange={e => form.setData('actividad', e.target.value)}>{activities.filter(a => form.data.operacion !== 'excepcion' || a !== 'reportes').map(a => <option key={a}>{a}</option>)}</select></label>
+                    <label className="block">Inicio (Bolivia, UTC−04)<input required type="datetime-local" className={field} value={form.data.inicio} onChange={e => form.setData('inicio', e.target.value)} /></label>
+                    <label className="block">Fin (Bolivia, UTC−04){form.data.operacion === 'restriccion' && ' — opcional'}<input required={form.data.operacion === 'excepcion'} type="datetime-local" className={field} value={form.data.fin} onChange={e => form.setData('fin', e.target.value)} /></label>
+                    <p>La decisión tendrá efecto desde el inicio indicado. La excepción solo neutraliza una cuota vencida; los demás vetos permanecen.</p>
+                </>}
+                {form.data.operacion === 'conciliar' && <><p>Revise las tres actividades. Marcar retira únicamente el bloqueo histórico desconocido; desmarcar conserva una restricción explícita. Los vetos automáticos y otras decisiones siguen vigentes.</p>{activities.map(a => <label key={a} className="block"><input type="checkbox" checked={form.data.conciliacion[a]} onChange={e => form.setData('conciliacion', { ...form.data.conciliacion, [a]: e.target.checked })} /> Conciliar sin bloqueo histórico: {a}</label>)}</>}
+                <label className="block">Motivo obligatorio<textarea className={field} required maxLength={500} value={form.data.motivo} onChange={e => form.setData('motivo', e.target.value)} /></label>
+                {Object.entries(form.errors).map(([key, error]) => <InputError key={key} message={error} />)}
+                <div className="flex justify-end gap-3"><button type="button" className={button} onClick={() => setSelected(null)}>Cancelar</button><button className={button + ' bg-brand-primary text-white'} disabled={form.processing}>Confirmar decisión</button></div>
             </form>
-
-            {habilitaciones.data.length ? (
-                <div className="grid gap-5 lg:grid-cols-2">
-                    {habilitaciones.data.map((habilitacion) => (
-                        <article
-                            key={habilitacion.id_hab}
-                            className={`${cardClass} p-5 sm:p-6`}
-                        >
-                            <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-brand-secondary">
-                                        {habilitacion.matricula?.codigo_mat ||
-                                            'Control académico'}
-                                    </p>
-                                    <h2 className="mt-2 break-words text-lg font-black text-text-main">
-                                        {studentName(habilitacion.postulante)}
-                                    </h2>
-                                    <p className="mt-1 text-xs leading-5 text-text-muted">
-                                        {habilitacion.inscripcion?.programa?.nombre_prog}
-                                        {habilitacion.inscripcion?.grupo
-                                            ? ` · ${habilitacion.inscripcion.grupo.nombre_grupo}`
-                                            : ''}
-                                    </p>
-                                </div>
-                                <InstitutionalStatus status={habilitacion.estado_hab} />
-                            </div>
-
-                            <div className="mt-5 flex flex-wrap gap-2">
-                                <AccessFlag
-                                    enabled={habilitacion.habilitado_evaluaciones_hab}
-                                    icon={ClipboardCheck}
-                                >
-                                    Evaluaciones
-                                </AccessFlag>
-                                <AccessFlag
-                                    enabled={habilitacion.habilitado_simulacros_hab}
-                                    icon={BookOpenCheck}
-                                >
-                                    Simulacros
-                                </AccessFlag>
-                                <AccessFlag
-                                    enabled={habilitacion.habilitado_reportes_hab}
-                                    icon={FileChartColumn}
-                                >
-                                    Reportes
-                                </AccessFlag>
-                            </div>
-
-                            <div className="mt-5 rounded-2xl bg-brand-bg p-4">
-                                <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
-                                    Motivo institucional
-                                </p>
-                                <p className="mt-2 text-sm leading-6 text-text-main">
-                                    {habilitacion.motivo_hab ||
-                                        'Sin observaciones administrativas vigentes.'}
-                                </p>
-                            </div>
-
-                            <div className="mt-5 flex items-center justify-between border-t border-brand-border pt-4">
-                                <span className="text-xs text-text-muted">
-                                    Matrícula:{' '}
-                                    {habilitacion.matricula?.estado_matricula_mat ||
-                                        'Sin registro'}
-                                </span>
-                                <button
-                                    className={secondaryButtonClass}
-                                    onClick={() => openForm(habilitacion)}
-                                >
-                                    <Pencil className="h-4 w-4" />
-                                    Editar acceso
-                                </button>
-                            </div>
-                        </article>
-                    ))}
-                </div>
-            ) : (
-                <EmptyInstitutional
-                    title="No hay habilitaciones para los filtros seleccionados"
-                    description="Las habilitaciones se generan al registrar matrículas académicas."
-                />
-            )}
-            <Pagination links={habilitaciones.links} />
-
-            <ModalInstitucional
-                open={modal.open}
-                onOpenChange={(open) => setModal((current) => ({ ...current, open }))}
-                title="Actualizar habilitación académica"
-                description={
-                    modal.habilitacion
-                        ? studentName(modal.habilitacion.postulante)
-                        : 'Control de acceso académico'
-                }
-                size="lg"
-            >
-                <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-                    <SelectField {...validationProps('estado_hab')}
-                        label="Estado de habilitación"
-                        value={form.data.estado_hab}
-                        onChange={(event) =>
-                            form.setData('estado_hab', event.target.value)
-                        }
-                        error={form.errors.estado_hab}
-                    >
-                        {['habilitado', 'observado', 'restringido', 'temporal'].map(
-                            (estado) => (
-                                <option key={estado} value={estado}>
-                                    {estado}
-                                </option>
-                            ),
-                        )}
-                    </SelectField>
-                    <Field {...validationProps('motivo_hab')}
-                        label="Motivo"
-                        value={form.data.motivo_hab}
-                        onChange={(event) =>
-                            form.setData('motivo_hab', event.target.value)
-                        }
-                        error={form.errors.motivo_hab}
-                    />
-                    <Field {...validationProps('fecha_inicio_hab')}
-                        type="date"
-                        label="Fecha de inicio"
-                        value={form.data.fecha_inicio_hab}
-                        onChange={(event) =>
-                            form.setData('fecha_inicio_hab', event.target.value)
-                        }
-                        error={form.errors.fecha_inicio_hab}
-                    />
-                    <Field {...validationProps('fecha_fin_hab')}
-                        type="date"
-                        label="Fecha de finalización"
-                        min={form.data.fecha_inicio_hab || undefined}
-                        value={form.data.fecha_fin_hab}
-                        onChange={(event) =>
-                            form.setData('fecha_fin_hab', event.target.value)
-                        }
-                        error={form.errors.fecha_fin_hab}
-                    />
-                    <div className="space-y-3 sm:col-span-2">
-                        <AccessToggle
-                            label="Acceso a evaluaciones"
-                            description="Permite iniciar instrumentos académicos disponibles."
-                            error={form.errors.habilitado_evaluaciones_hab}
-                            checked={form.data.habilitado_evaluaciones_hab}
-                            onChange={(value) =>
-                                form.setData('habilitado_evaluaciones_hab', value)
-                            }
-                        />
-                        <AccessToggle
-                            label="Acceso a simulacros"
-                            description="Permite participar en simulacros programados."
-                            error={form.errors.habilitado_simulacros_hab}
-                            checked={form.data.habilitado_simulacros_hab}
-                            onChange={(value) =>
-                                form.setData('habilitado_simulacros_hab', value)
-                            }
-                        />
-                        <AccessToggle
-                            label="Acceso a reportes"
-                            description="Permite consultar lecturas y reportes académicos habilitados."
-                            error={form.errors.habilitado_reportes_hab}
-                            checked={form.data.habilitado_reportes_hab}
-                            onChange={(value) =>
-                                form.setData('habilitado_reportes_hab', value)
-                            }
-                        />
-                    </div>
-                    <TextareaField {...validationProps('observacion_hab')}
-                        label="Observación administrativa"
-                        value={form.data.observacion_hab}
-                        onChange={(event) =>
-                            form.setData('observacion_hab', event.target.value)
-                        }
-                        error={form.errors.observacion_hab}
-                        className="sm:col-span-2"
-                    />
-                    <div className="flex justify-end gap-3 border-t border-brand-border pt-4 sm:col-span-2">
-                        <button
-                            type="button"
-                            className={secondaryButtonClass}
-                            onClick={() =>
-                                setModal({ open: false, habilitacion: null })
-                            }
-                        >
-                            Cancelar
-                        </button>
-                        <button className={primaryButtonClass} disabled={form.processing}>
-                            <ShieldCheck className="h-4 w-4" />
-                            Guardar habilitación
-                        </button>
-                    </div>
-                </form>
-            </ModalInstitucional>
-        </AdminLayout>
-    );
+        </ModalInstitucional>
+    </AdminLayout>;
 }

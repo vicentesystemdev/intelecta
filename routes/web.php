@@ -254,6 +254,9 @@ Route::middleware('auth')->group(function () {
                     Route::patch('/habilitacion-academica/{habilitacion}', [HabilitacionAcademicaController::class, 'update'])
                         ->middleware('permission:habilitacion-academica.editar')
                         ->name('habilitacion.update');
+                    Route::post('/habilitacion-academica/{habilitacion}/decisiones', [HabilitacionAcademicaController::class, 'update'])
+                        ->middleware('permission:habilitacion-academica.editar')
+                        ->name('habilitacion.decisiones');
 
                     Route::get('/asistencia', [AsistenciaAcademicaController::class, 'index'])
                         ->middleware('permission:asistencia.ver')

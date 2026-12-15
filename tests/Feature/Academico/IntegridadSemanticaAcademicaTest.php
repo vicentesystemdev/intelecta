@@ -21,7 +21,13 @@ use Tests\TestCase;
 
 class IntegridadSemanticaAcademicaTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase { refreshDatabase as private refreshMemory; }
+
+    public function refreshDatabase(): void
+    {
+        HabilitacionPrecedenciasD06Test::guardMemory();
+        $this->refreshMemory();
+    }
 
     private User $admin;
 

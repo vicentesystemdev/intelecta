@@ -2,6 +2,8 @@
 
 namespace App\Domains\Academico\DTOs;
 
+use Illuminate\Validation\ValidationException;
+
 final readonly class HabilitacionAcademicaData
 {
     public function __construct(
@@ -17,16 +19,7 @@ final readonly class HabilitacionAcademicaData
 
     public static function fromArray(array $data): self
     {
-        return new self(
-            estado: $data['estado_hab'] ?? 'habilitado',
-            motivo: self::nullable($data['motivo_hab'] ?? null),
-            fechaInicio: self::nullable($data['fecha_inicio_hab'] ?? null),
-            fechaFin: self::nullable($data['fecha_fin_hab'] ?? null),
-            evaluaciones: filter_var($data['habilitado_evaluaciones_hab'] ?? true, FILTER_VALIDATE_BOOL),
-            simulacros: filter_var($data['habilitado_simulacros_hab'] ?? true, FILTER_VALIDATE_BOOL),
-            reportes: filter_var($data['habilitado_reportes_hab'] ?? true, FILTER_VALIDATE_BOOL),
-            observacion: self::nullable($data['observacion_hab'] ?? null),
-        );
+        throw ValidationException::withMessages(['operacion' => 'Use DecisionHabilitacionData; no se permite sustituir banderas arbitrariamente.']);
     }
 
     public function toArray(): array

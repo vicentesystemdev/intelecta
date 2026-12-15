@@ -69,7 +69,9 @@ export default function Evaluaciones({
     activeRef.current = evaluacionActiva;
     secondsRef.current = secondsLeft;
 
-    const accessRestricted = habilitacionAcademica?.habilitado_evaluaciones_hab === false;
+    const accessRestricted = evaluacionActiva?.id_sim
+        ? habilitacionAcademica?.habilitado_simulacros_hab !== true
+        : habilitacionAcademica?.habilitado_evaluaciones_hab !== true;
     const selected = useMemo(
         () => plantillas.find((item) => String(item.id_plan) === String(selectedTemplate)) || plantillas[0],
         [plantillas, selectedTemplate],
@@ -349,9 +351,9 @@ export default function Evaluaciones({
                                 Habilitación académica temporalmente restringida
                             </p>
                             <p className="mt-1 text-xs leading-5">
-                                Tu acceso a evaluaciones se encuentra temporalmente
-                                restringido. Consulta con administración académica
-                                para regularizar tu habilitación.
+                                {habilitacionAcademica?.motivo_hab === 'CONTEXTO_NO_VERIFICABLE'
+                                    ? 'No se puede identificar una inscripción aplicable de forma inequívoca. Consulta con administración académica.'
+                                    : 'La actividad está restringida por tu habilitación vigente. Tus respuestas confirmadas se conservan y el plazo sigue vigente; al vencer se cerrará el intento.'}
                             </p>
                         </div>
                     </div>

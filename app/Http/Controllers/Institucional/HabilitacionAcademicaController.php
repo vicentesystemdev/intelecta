@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Institucional;
 
 use App\Domains\Academico\Actions\ActualizarHabilitacionAcademicaAction;
-use App\Domains\Academico\DTOs\HabilitacionAcademicaData;
+use App\Domains\Academico\DTOs\DecisionHabilitacionData;
 use App\Domains\Academico\Models\HabilitacionAcademica;
 use App\Domains\Academico\Services\HabilitacionAcademicaService;
 use App\Domains\Seguridad\Services\BitacoraService;
@@ -48,26 +48,29 @@ class HabilitacionAcademicaController extends Controller
 
         $actualizada = $action->execute(
             $habilitacion,
-            HabilitacionAcademicaData::fromArray($request->validated()),
+            DecisionHabilitacionData::fromArray($request->validated()),
+            $request->user(),
         );
 
-        $bitacora->registrar([
-            'accion' => 'actualizar_habilitacion',
-            'modulo' => 'Habilitación Académica',
-            'entidad' => 'habilitaciones_academicas',
-            'entidad_id' => $actualizada->id_hab,
-            'descripcion' => 'Se actualizó la habilitación académica de un postulante.',
-            'valores_anteriores' => $anteriores,
-            'valores_nuevos' => $actualizada->only([
-                'estado_hab',
-                'motivo_hab',
-                'habilitado_evaluaciones_hab',
-                'habilitado_simulacros_hab',
-                'habilitado_reportes_hab',
-                'observacion_hab',
-            ]),
-            'severidad' => $actualizada->estado_hab === 'restringido' ? 'critico' : 'aviso',
-        ]);
+        if ($actualizada->getAttribute('decision_cambio')) {
+            $bitacora->registrar([
+                'accion' => 'actualizar_habilitacion',
+                'modulo' => 'Habilitación Académica',
+                'entidad' => 'habilitaciones_academicas',
+                'entidad_id' => $actualizada->id_hab,
+                'descripcion' => 'Se actualizó la habilitación académica de un postulante.',
+                'valores_anteriores' => $anteriores,
+                'valores_nuevos' => $actualizada->only([
+                    'estado_hab',
+                    'motivo_hab',
+                    'habilitado_evaluaciones_hab',
+                    'habilitado_simulacros_hab',
+                    'habilitado_reportes_hab',
+                    'observacion_hab',
+                ]),
+                'severidad' => $actualizada->estado_hab === 'restringido' ? 'critico' : 'aviso',
+            ]);
+        }
 
         return back()->with('success', 'Habilitación académica actualizada correctamente.');
     }
