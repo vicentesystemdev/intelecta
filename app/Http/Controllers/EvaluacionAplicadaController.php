@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domains\Academico\Services\HabilitacionEfectivaService;
+use App\Domains\Academico\Services\ObservacionAcademicaService;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Postulantes\Models\Postulante;
 use App\Domains\Resultados\Actions\EnviarRespuestasEvaluacionAction;
@@ -87,6 +88,7 @@ class EvaluacionAplicadaController extends Controller
         return Inertia::render('Estudiante/Evaluaciones', [
             'postulanteVinculado' => (bool) $postulante,
             'habilitacionAcademica' => $habilitacion,
+            'observacionesAcademicas' => app(ObservacionAcademicaService::class)->paraEstudiante($request->user()),
             'estructuraResultadosDisponible' => $schemaReady,
             'plantillas' => $repository->availableTemplates(),
             'evaluacionActiva' => $evaluacion,

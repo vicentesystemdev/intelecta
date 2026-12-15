@@ -20,6 +20,7 @@ use App\Http\Controllers\Institucional\GrupoAcademicoController;
 use App\Http\Controllers\Institucional\HabilitacionAcademicaController;
 use App\Http\Controllers\Institucional\InscripcionAcademicaController;
 use App\Http\Controllers\Institucional\MatriculaCuotaController;
+use App\Http\Controllers\Institucional\ObservacionAcademicaController;
 use App\Http\Controllers\Institucional\PersonalInstitucionalController;
 use App\Http\Controllers\Institucional\ProgramaAcademicoController;
 use App\Http\Controllers\Institucional\RankingAcademicoController;
@@ -257,6 +258,16 @@ Route::middleware('auth')->group(function () {
                     Route::post('/habilitacion-academica/{habilitacion}/decisiones', [HabilitacionAcademicaController::class, 'update'])
                         ->middleware('permission:habilitacion-academica.editar')
                         ->name('habilitacion.decisiones');
+
+                    Route::get('/habilitacion-academica/{habilitacion}/observaciones', [ObservacionAcademicaController::class, 'index'])
+                        ->middleware('permission:habilitacion-academica.ver')
+                        ->name('observaciones.index');
+                    Route::post('/habilitacion-academica/{habilitacion}/observaciones', [ObservacionAcademicaController::class, 'store'])
+                        ->middleware('permission:habilitacion-academica.editar')
+                        ->name('observaciones.store');
+                    Route::patch('/habilitacion-academica/{habilitacion}/observaciones/{observacion}/resolver', [ObservacionAcademicaController::class, 'resolver'])
+                        ->middleware('permission:habilitacion-academica.editar')
+                        ->name('observaciones.resolver');
 
                     Route::get('/asistencia', [AsistenciaAcademicaController::class, 'index'])
                         ->middleware('permission:asistencia.ver')

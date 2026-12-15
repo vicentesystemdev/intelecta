@@ -42,6 +42,7 @@ export default function Evaluaciones({
     resultado = null,
     historial = [],
     cierrePendiente = null,
+    observacionesAcademicas = [],
 }) {
     const { errors = {}, flash } = usePage().props;
     const [selectedTemplate, setSelectedTemplate] = useState(
@@ -311,6 +312,17 @@ export default function Evaluaciones({
 
             <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
                 <StudentTrackingNav />
+                {!evaluacionActiva && observacionesAcademicas.length > 0 && (
+                    <section aria-label="Mis observaciones académicas" className="space-y-3 rounded-2xl border border-brand-border bg-brand-card p-5">
+                        <h2 className="font-bold">Mis observaciones académicas</h2>
+                        {observacionesAcademicas.map(obs => <article key={obs.id_obs_acad} className="rounded-lg border border-brand-border p-3">
+                            <p className="font-semibold capitalize">{obs.gravedad} · {obs.estado}</p>
+                            <p className="whitespace-pre-wrap">{obs.mensaje_estudiante}</p>
+                            <p className="text-sm">{new Date(obs.emitida_en_utc).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })}</p>
+                            {obs.estado === 'resuelta' && <><p>Resolución registrada: {new Date(obs.resuelta_en_utc).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })}</p>{obs.mensaje_resolucion_estudiante && <p className="whitespace-pre-wrap">{obs.mensaje_resolucion_estudiante}</p>}</>}
+                        </article>)}
+                    </section>
+                )}
 
                 {(errors?.postulante ||
                     errors?.habilitacion ||

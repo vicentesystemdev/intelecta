@@ -2,7 +2,7 @@ import AdminLayout from '@/Layouts/AdminLayout';
 import InputError from '@/Components/InputError';
 import Pagination from '@/Components/Pagination';
 import ModalInstitucional from '@/Components/ModalInstitucional';
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 const activities = ['evaluaciones', 'simulacros', 'reportes'];
@@ -57,6 +57,7 @@ export default function Index({ habilitaciones, metricas = {}, programas = [], g
             <table className="w-full text-left text-sm"><thead><tr><th>Actividad</th><th>Automático</th><th>Efectivo</th></tr></thead><tbody>{activities.map(a => <tr key={a}><th className="py-2 capitalize">{a}</th><td>{hab.resolucion?.automatico ? (hab.resolucion.automatico.actividades[a] ? 'Permitido' : 'Restringido') : 'No verificable'}</td><td>{hab.resolucion?.efectivo?.[a] ? 'Permitido' : 'Restringido'}<p className="text-xs">{(hab.resolucion?.causas_bloqueo?.[a] || []).map(c => reasons[c] || 'Regularización pendiente').join(' · ')}</p></td></tr>)}</tbody></table>
             <p className="my-3 text-xs">La vigencia se vuelve a comprobar al acceder. Próximo cambio: {local(hab.resolucion?.siguiente_expiracion)}.</p>
             <h3 className="font-bold">Decisiones registradas</h3>
+            {(superAdmin || auth.roles.includes('Administrador')) && <Link className={button + ' my-3 inline-block'} href={route('admin.institucional.observaciones.index', hab.id_hab)}>Observaciones académicas</Link>}
             <ul className="my-3 space-y-2">{(hab.resolucion?.decisiones || []).map(d => <li key={d.id_dec_hab} className="rounded-lg bg-brand-bg p-3 text-sm"><strong>{d.tipo_decision === 'conciliacion_legacy' ? 'Conciliación histórica' : d.tipo_decision === 'restriccion' ? 'Restricción' : 'Excepción temporal'} · {d.actividad}</strong><p>{d.motivo}</p><p>{d.emitida_por_rol}, actor {d.emitida_por_user_id} · {local(d.vigente_desde_utc)} → {local(d.vigente_hasta_utc)}</p>{d.revocada_en_utc ? <p>Revocada: {local(d.revocada_en_utc)} · {d.motivo_revocacion}</p> : canEdit && (superAdmin || (d.tipo_decision === 'restriccion' && d.emitida_por_user_id === auth.user.id)) && <button className={button} type="button" onClick={() => open(hab, 'revocar', d)}>Revocar decisión</button>}</li>)}</ul>
             {canEdit && <div className="flex flex-wrap gap-2"><button className={button} onClick={() => open(hab, 'restriccion')}>Restringir actividad</button>{superAdmin && <button className={button} onClick={() => open(hab, 'excepcion')}>Excepción por cuota vencida</button>}{superAdmin && hab.resolucion?.procedencia !== 'inc01a' && <button className={button} onClick={() => open(hab, 'conciliar')}>Conciliar historial</button>}</div>}
         </article>)}</div>
