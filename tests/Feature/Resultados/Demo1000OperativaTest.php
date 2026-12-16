@@ -41,6 +41,12 @@ class Demo1000OperativaTest extends TestCase
         $this->assertDatabaseCount('respuestas_cat', 30);
         $this->assertSame('COMPLETADA', DB::table('demo_ejecuciones')->value('estado'));
         $this->assertDatabaseCount('programaciones_simulacro', 4);
+        foreach ([987, 994] as $postId) {
+            $hab = \App\Domains\Academico\Models\HabilitacionAcademica::where('id_post', $postId)->sole();
+            $effective = app(\App\Domains\Academico\Services\HabilitacionEfectivaService::class)->resolver($hab);
+            $this->assertFalse($effective['efectivo']['evaluaciones']);
+            $this->assertContains('CUOTA_VENCIDA', $effective['automatico']['causas']);
+        }
         try {
             $this->seed(Demo1000OperativaSeeder::class);
             $this->fail('No repetir seeder');

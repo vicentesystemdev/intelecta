@@ -95,7 +95,7 @@ class Demo1000OperativaSeeder extends Seeder
     {
         foreach (MatriculaAcademica::orderBy('id_mat')->cursor() as $m) {
             $overdue = $m->id_post > 980 && $m->id_post % 7 === 0;
-            CuotaAcademica::create(['id_mat' => $m->id_mat, 'nro_cuota' => 1, 'concepto_cuota' => 'Cuota ficticia de demostración, no arancel institucional', 'monto_cuota' => 100, 'fecha_vencimiento_cuota' => $overdue ? today('America/La_Paz')->subDay() : today('America/La_Paz')->addDays(15), 'estado_cuota' => $overdue ? 'pendiente' : 'pagada', 'fecha_pago_cuota' => $overdue ? null : today('America/La_Paz'), 'metodo_pago_cuota' => $overdue ? null : 'DEMO']);
+            CuotaAcademica::create(['id_mat' => $m->id_mat, 'nro_cuota' => 1, 'concepto_cuota' => 'Cuota ficticia de demostración, no arancel institucional', 'monto_cuota' => 100, 'fecha_vencimiento_cuota' => $overdue ? today('America/La_Paz')->subDay() : today('America/La_Paz')->addDays(15), 'estado_cuota' => $overdue ? 'vencida' : 'pagada', 'fecha_pago_cuota' => $overdue ? null : today('America/La_Paz'), 'metodo_pago_cuota' => $overdue ? null : 'DEMO']);
         }
     }
 
