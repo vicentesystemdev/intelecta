@@ -50,15 +50,19 @@ final class PanelAcademicoService
         $fromSql = $from?->format('Y-m-d H:i:s.u');
         $sessions = SesionAcademica::whereIn('id_grupo', $groups)->where('inicio_at', '<', $cutSql)->where('created_at', '<', $cutSql)
             ->when($from, fn ($q) => $q->where('inicio_at', '>=', $fromSql))->when($filters['id_mat'] ?? null, fn ($q, $m) => $q->where('id_mat', $m))->get();
-        $attendance = AsistenciaAcademica::whereIn('id_grupo', $groups)->whereIn('id_sesion', $sessions->modelKeys())->where('created_at', '<', $cutSql)->where('updated_at', '<', $cutSql)->get()->keyBy(fn ($r) => $r->id_sesion.':'.$r->id_post);
-        $enrollments = InscripcionAcademica::whereIn('id_grupo', $groups)->where('estado_inscripcion', 'activo')->where('created_at', '<', $cutSql)->get();
+        // Mantiene los scopes (incluido soft-delete) sin hidratar 21600 modelos completos.
+        $attendance = AsistenciaAcademica::whereIn('id_grupo', $groups)->whereIn('id_sesion', $sessions->modelKeys())->where('created_at', '<', $cutSql)->where('updated_at', '<', $cutSql)
+            ->toBase()->get(['id_sesion', 'id_post', 'estado_asist'])->keyBy(fn ($r) => $r->id_sesion.':'.$r->id_post);
+        $enrollments = InscripcionAcademica::whereIn('id_grupo', $groups)->where('estado_inscripcion', 'activo')->where('created_at', '<', $cutSql)
+            ->get(['id_post', 'id_grupo', 'fecha_inscripcion'])->map(fn ($i) => ['id_post' => $i->id_post, 'id_grupo' => $i->id_grupo, 'fecha' => $i->fecha_inscripcion->format('Y-m-d')])->groupBy('id_grupo');
         $presence = ['presente' => 0, 'retraso' => 0, 'justificado' => 0, 'ausente' => 0];
         $opportunities = 0;
         $missing = 0;
         foreach ($sessions as $s) {
-            foreach ($enrollments->where('id_grupo', $s->id_grupo)->filter(fn ($i) => $i->fecha_inscripcion->format('Y-m-d') <= $s->inicio_at->setTimezone('America/La_Paz')->format('Y-m-d'))->unique('id_post') as $i) {
+            $day = $s->inicio_at->setTimezone('America/La_Paz')->format('Y-m-d');
+            foreach ($enrollments->get($s->id_grupo, collect())->filter(fn ($i) => $i['fecha'] <= $day)->unique('id_post') as $i) {
                 $opportunities++;
-                $a = $attendance->get($s->id_sesion.':'.$i->id_post);
+                $a = $attendance->get($s->id_sesion.':'.$i['id_post']);
                 if (! $a || ! array_key_exists($a->estado_asist, $presence)) {
                     $missing++;
 
@@ -70,16 +74,17 @@ final class PanelAcademicoService
         $physical = $presence['presente'] + $presence['retraso'];
         $obs = $physical + $presence['justificado'];
         $e = EvaluacionAplicada::where('estado_traza', 'FIJADA')->where('estado_eval_apl', 'finalizada')->whereIn('id_grupo_fijado', $groups)
-            ->where('fecha_fin_eval_apl', '<', $cutSql)->where('updated_at', '<', $cutSql)->when($from, fn ($q) => $q->where('fecha_fin_eval_apl', '>=', $fromSql))->get();
+            ->where('fecha_fin_eval_apl', '<', $cutSql)->where('updated_at', '<', $cutSql)->when($from, fn ($q) => $q->where('fecha_fin_eval_apl', '>=', $fromSql))->get(['id_eval_apl', 'id_post', 'id_prog_fijado', 'id_grupo_fijado', 'fecha_fin_eval_apl']);
         $rows = DB::table('evaluacion_preguntas_asignadas as a')->join('respuestas_evaluacion as r', fn ($j) => $j->on('r.id_eval_apl', '=', 'a.id_eval_apl')->on('r.id_preg', '=', 'a.id_preg'))
             ->join('materias as m', 'm.id_mat', '=', 'a.id_mat_asignada')->whereIn('a.id_eval_apl', $e->modelKeys())
             ->whereNull('r.deleted_at')->when($filters['id_mat'] ?? null, fn ($q, $m) => $q->where('a.id_mat_asignada', $m))
             ->select('a.id_eval_apl', 'a.id_preg', 'a.id_mat_asignada', 'a.id_tem_asignado', 'm.codigo_mat', 'm.nombre_mat', 'r.puntaje_obtenido_resp', 'a.puntaje_maximo_asignado')->get();
         $evals = $e->keyBy('id_eval_apl');
-        $series = $rows->groupBy(function ($r) use ($evals) {
+        $weeks = $e->mapWithKeys(fn ($v) => [$v->id_eval_apl => CarbonImmutable::parse($v->fecha_fin_eval_apl)->setTimezone('America/La_Paz')->startOfWeek()->format('Y-m-d')]);
+        $series = $rows->groupBy(function ($r) use ($evals, $weeks) {
             $v = $evals[$r->id_eval_apl];
 
-            return implode('|', [$v->id_prog_fijado, $v->id_grupo_fijado, $r->codigo_mat, CarbonImmutable::parse($v->fecha_fin_eval_apl)->setTimezone('America/La_Paz')->startOfWeek()->format('Y-m-d')]);
+            return implode('|', [$v->id_prog_fijado, $v->id_grupo_fijado, $r->codigo_mat, $weeks[$v->id_eval_apl]]);
         })->map(function ($g, $key) use ($evals) {
             [$program,$group,$subject,$week] = explode('|', $key);
             $obtained = (float) $g->sum('puntaje_obtenido_resp');

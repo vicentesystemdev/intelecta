@@ -610,7 +610,7 @@ export default function Index({
                 title={cuotaModal.cuota ? 'Editar cuota académica' : 'Registrar cuota'}
                 description={
                     cuotaModal.matricula
-                        ? `${studentName(cuotaModal.matricula.postulante)} · ${cuotaModal.matricula.codigo_mat}`
+                        ? `${studentName(cuotaModal.matricula.postulante)} · ${cuotaModal.matricula.codigo_mat || `Matrícula #${cuotaModal.matricula.id_mat}`}`
                         : 'Control administrativo interno'
                 }
                 size="lg"
