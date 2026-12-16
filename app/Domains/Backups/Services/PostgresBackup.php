@@ -38,7 +38,7 @@ class PostgresBackup
                 unset($other);
                 throw new RuntimeException('BK_AISLAMIENTO');
             } catch (\PDOException $denied) {
-                if ((string) $denied->getCode() !== '28000' || ! str_contains($denied->getMessage(), 'pg_hba.conf')) {
+                if (! self::isExpectedHbaRejection($denied)) {
                     throw new RuntimeException('BK_AISLAMIENTO_INDETERMINADO');
                 }
             }
@@ -148,6 +148,18 @@ class PostgresBackup
             file_put_contents($dir.'/fallo.json', json_encode(['id' => $id, 'estado' => 'fallido', 'stage' => $stage, 'code' => $code, 'utc' => gmdate('c')], JSON_PRETTY_PRINT));
             throw new RuntimeException($code);
         }
+    }
+
+    public static function isExpectedHbaRejection(\PDOException $e): bool
+    {
+        // PDO puede envolver el FATAL 28000 de HBA como fallo de conexión 08006.
+        // Exigir además el rechazo literal y el triple host/rol/base; no aceptar timeouts ni fallos de contraseña.
+        $state = $e->errorInfo[0] ?? (string) $e->getCode();
+        if (preg_match('/SQLSTATE\[([A-Z0-9]{5})\]/', $e->getMessage(), $m)) {
+            $state = $m[1];
+        }
+        return in_array($state, ['28000', '08006'], true)
+            && str_contains($e->getMessage(), 'pg_hba.conf rejects connection for host "127.0.0.1", user "beta04_backup", database "postgres"');
     }
 
     private function environment(?string $password, string $dir, string $id): array

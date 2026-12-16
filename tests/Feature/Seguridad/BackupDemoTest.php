@@ -136,4 +136,15 @@ class BackupDemoTest extends TestCase
         $this->post('/admin/sistema/copias-seguridad', ['request_key' => (string) Str::uuid(), '_token' => 'invalido'])->assertStatus(419);
         $this->assertDatabaseCount('copias_seguridad', 0);
     }
+
+    public function test_hba_connection_wrapping_does_not_accept_ambiguous_failures(): void
+    {
+        $message = 'pg_hba.conf rejects connection for host "127.0.0.1", user "beta04_backup", database "postgres", no encryption';
+        $this->assertTrue(PostgresBackup::isExpectedHbaRejection(new \PDOException('SQLSTATE[08006] [7] '.$message)));
+        $this->assertTrue(PostgresBackup::isExpectedHbaRejection(new \PDOException('SQLSTATE[28000] '.$message)));
+        $this->assertFalse(PostgresBackup::isExpectedHbaRejection(new \PDOException('SQLSTATE[08006] connection refused')));
+        $this->assertFalse(PostgresBackup::isExpectedHbaRejection(new \PDOException('SQLSTATE[28P01] password authentication failed')));
+        $this->assertFalse(PostgresBackup::isExpectedHbaRejection(new \PDOException('SQLSTATE[08006] '.str_replace('beta04_backup', 'otro', $message))));
+        $this->assertFalse(PostgresBackup::isExpectedHbaRejection(new \PDOException('SQLSTATE[08006] '.str_replace('postgres', 'otra', $message))));
+    }
 }
