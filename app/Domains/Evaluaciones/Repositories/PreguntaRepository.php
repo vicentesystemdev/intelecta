@@ -9,6 +9,8 @@ use App\Domains\Evaluaciones\Models\Pregunta;
 use App\Domains\Evaluaciones\Models\Tema;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PreguntaRepository
 {
@@ -59,6 +61,20 @@ class PreguntaRepository
 
     public function update(Pregunta $pregunta, PreguntaData $data): Pregunta
     {
+        $this->validarPertenencia($pregunta, $data->alternativas);
+        // Sin prueba prospectiva local el no uso es indeterminado. Nunca certificado global.
+        if ($this->requiereVersion($pregunta, $data)) {
+            $alternativas = array_map(function ($a) {
+                unset($a['id_alt']);
+
+                return $a;
+            }, $data->alternativas);
+            $nueva = new Pregunta($data->questionAttributes());
+            $nueva->forceFill(['version_de_id' => $pregunta->id_preg])->save();
+            $this->replaceAlternatives($nueva, $alternativas);
+
+            return $nueva->load(['tema.area.materia', 'alternativas']);
+        }
         $pregunta->update($data->questionAttributes());
         $this->replaceAlternatives($pregunta, $data->alternativas);
 
@@ -95,16 +111,68 @@ class PreguntaRepository
 
     private function replaceAlternatives(Pregunta $pregunta, array $alternativas): void
     {
-        $pregunta->alternativas()->delete();
+        $this->validarPertenencia($pregunta, $alternativas);
+        $ids = [];
+        // Retirar solo las omitidas antes de insertar nuevas evita colisiones por letra.
+        $preservadas = array_map('intval', array_column($alternativas, 'id_alt'));
+        $pregunta->alternativas()->whereNotIn('id_alt', $preservadas)->delete();
+        // Las letras son únicas. Una permuta válida libera primero las letras cambiadas;
+        // solo ocurre sobre banco sin uso protegido y dentro de la TX del servicio.
+        foreach ($alternativas as $i => $a) {
+            if (isset($a['id_alt'])) {
+                $row = $pregunta->alternativas()->whereKey((int) $a['id_alt'])->firstOrFail();
+                if ($row->letra_alt !== ($a['letra_alt'] ?? chr(65 + $i))) {
+                    $row->update(['letra_alt' => null]);
+                }
+            }
+        }
 
         foreach ($alternativas as $index => $alternativa) {
-            $pregunta->alternativas()->create([
+            $attributes = [
                 'texto_alt' => $alternativa['texto_alt'],
                 'letra_alt' => $alternativa['letra_alt'] ?? chr(65 + $index),
                 'es_correcta_alt' => (bool) ($alternativa['es_correcta_alt'] ?? false),
                 'orden_alt' => $alternativa['orden_alt'] ?? ($index + 1),
                 'estado_alt' => $alternativa['estado_alt'] ?? 'activo',
-            ]);
+            ];
+            if (isset($alternativa['id_alt'])) {
+                $row = $pregunta->alternativas()->whereKey((int) $alternativa['id_alt'])->firstOrFail();
+                $row->fill($attributes);
+                if ($row->isDirty()) {
+                    $row->save();
+                }
+            } else {
+                $row = $pregunta->alternativas()->create($attributes);
+            }
+            $ids[] = $row->id_alt;
+        }
+        $pregunta->alternativas()->whereNotIn('id_alt', $ids)->delete();
+    }
+
+    public function requiereVersion(Pregunta $p, PreguntaData $data): bool
+    {
+        $attributes = $data->questionAttributes();
+        unset($attributes['estado_preg']);
+        $changed = (clone $p)->fill($attributes)->isDirty();
+        $old = $p->alternativas()->orderBy('id_alt')->get()->map(fn ($a) => [$a->id_alt, $a->texto_alt, $a->letra_alt,
+            $a->es_correcta_alt, (int) $a->orden_alt, $a->estado_alt])->all();
+        $new = collect($data->alternativas)->map(fn ($a, $i) => [isset($a['id_alt']) ? (int) $a['id_alt'] : null,
+            $a['texto_alt'], $a['letra_alt'] ?? chr(65 + $i), (bool) ($a['es_correcta_alt'] ?? false),
+            (int) ($a['orden_alt'] ?? $i + 1), $a['estado_alt'] ?? 'activo'])->sortBy(fn ($a) => $a[0] ?? PHP_INT_MAX)->values()->all();
+        $changed = $changed || $old !== $new;
+        $protected = DB::table('evaluacion_preguntas_asignadas')->where('id_preg', $p->id_preg)->exists()
+            || DB::table('respuestas_evaluacion')->where('id_preg', $p->id_preg)->exists()
+            || DB::table('plantilla_preguntas as pp')->join('evaluaciones_aplicadas as e', 'e.id_plantilla', '=', 'pp.id_plan')
+                ->where('pp.id_preg', $p->id_preg)->whereNull('e.estado_traza')->whereIn('e.estado_eval_apl', ['en_progreso', 'finalizada'])->exists();
+
+        return $changed && ($protected || ! DB::table('pregunta_procedencias')->where('id_preg', $p->id_preg)->exists());
+    }
+
+    private function validarPertenencia(Pregunta $p, array $alternativas): void
+    {
+        $ids = array_map('intval', array_column($alternativas, 'id_alt'));
+        if (count($ids) !== count(array_unique($ids)) || count($ids) !== $p->alternativas()->whereIn('id_alt', $ids)->count()) {
+            throw ValidationException::withMessages(['alternativas' => 'Identificadores repetidos o ajenos a esta pregunta.']);
         }
     }
 }

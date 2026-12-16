@@ -19,7 +19,8 @@ class IniciarEvaluacionAplicadaAction
         ?int $simulacroId = null,
         ?string $tipo = null,
         bool $historica = false,
+        ?int $inscripcionId = null,
     ): EvaluacionAplicada {
-        return $this->service->iniciar($postulante, $plantilla, $simulacroId, $tipo, $historica);
+        return $this->service->iniciar($postulante, $plantilla, $simulacroId, $tipo, $historica, $inscripcionId);
     }
 }

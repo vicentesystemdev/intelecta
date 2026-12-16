@@ -75,7 +75,11 @@ class PreguntaController extends Controller
         Pregunta $pregunta,
         ActualizarPreguntaAction $action,
     ): RedirectResponse {
-        $action->execute($pregunta, PreguntaData::fromArray($request->validated()));
+        $actualizada = $action->execute($pregunta, PreguntaData::fromArray($request->validated()));
+
+        if ($actualizada->id_preg !== $pregunta->id_preg) {
+            return to_route('preguntas.edit', $actualizada)->with('success', 'Nueva versión creada. La pregunta anterior y sus resultados se conservan; seleccione esta versión en los instrumentos futuros.');
+        }
 
         return to_route('preguntas.index')->with('success', 'Pregunta actualizada correctamente.');
     }

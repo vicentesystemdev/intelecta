@@ -4,6 +4,7 @@ namespace App\Domains\Resultados\Services;
 
 use App\Domains\Academico\Models\InscripcionAcademica;
 use App\Domains\Academico\Services\HabilitacionEfectivaService;
+use App\Domains\Evaluaciones\Models\Alternativa;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Evaluaciones\Services\ConsistenciaEvaluacionService;
 use App\Domains\Resultados\DTOs\FijacionIntentoData;
@@ -23,13 +24,14 @@ final class CapturaFijacionIntentoService
         if ($i->id_post !== $postulanteId || ! $i->postulante) {
             throw ValidationException::withMessages(['contexto' => 'La inscripción explícita no corresponde al postulante.']);
         }
-        $hab = $resolver->contextual($i->postulante, $simulacroId, true);
+        $hab = $resolver->contextual($i->postulante, $simulacroId, true, $inscripcionId);
         $actividad = $simulacroId === null ? 'evaluaciones' : 'simulacros';
         if (! $hab || $hab->id_insc !== $inscripcionId || ! ($resolver->resolver($hab)['efectivo'][$actividad] ?? false)) {
             throw ValidationException::withMessages(['contexto' => 'Contexto ambiguo o actividad no habilitada por D06.']);
         }
         $plan = PlantillaEvaluacion::lockForUpdate()->findOrFail($plantillaId);
         $questions = $plan->preguntas()->reorder('preguntas.id_preg')->lockForUpdate()->get();
+        Alternativa::whereIn('id_preg', $questions->modelKeys())->orderBy('id_preg')->orderBy('id_alt')->lockForUpdate()->get();
         $questions->load('tema.area.materia', 'alternativas');
         $plan->setRelation('preguntas', $questions);
         app(ConsistenciaEvaluacionService::class)->validarPlantillaAplicable($plan);

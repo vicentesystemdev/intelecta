@@ -189,6 +189,7 @@ class ConsistenciaEvaluacionService
         }
 
         $preguntas = $plantilla->preguntas()
+            ->reorder('preguntas.id_preg')
             ->withTrashed()
             ->with(['tema.area.materia', 'alternativas'])
             ->lockForUpdate()

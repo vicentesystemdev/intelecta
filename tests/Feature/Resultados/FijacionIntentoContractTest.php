@@ -40,15 +40,16 @@ class FijacionIntentoContractTest extends TestCase
     /** Solo registros ficticios; reutilizable dentro de TX de la prueba PG aislada. */
     public static function fixture(): array
     {
+        $tag = DB::getDriverName() === 'pgsql' ? ' '.Str::random(12) : '';
         $post = Postulante::factory()->create();
         $program = ProgramaAcademico::create(['nombre_prog' => 'Prueba INC03A', 'codigo_prog' => 'I3A-'.Str::random(8), 'estado_prog' => 'activo']);
         $i = InscripcionAcademica::create(['id_post' => $post->id_post, 'id_prog' => $program->id_prog, 'fecha_inscripcion' => today(), 'estado_inscripcion' => 'activo']);
         $m = MatriculaAcademica::create(['id_insc' => $i->id_insc, 'id_post' => $post->id_post, 'id_prog' => $program->id_prog,
             'fecha_matricula_mat' => today(), 'monto_matricula_mat' => 100, 'estado_matricula_mat' => 'activa']);
         $hab = app(HabilitacionAcademicaRepository::class)->syncForMatricula($m);
-        $materia = Materia::create(['nombre_mat' => 'Materia original', 'codigo_mat' => 'M-'.Str::random(8), 'estado_mat' => 'activo']);
-        $area = AreaConocimiento::create(['nombre_area' => 'Área original', 'id_mat' => $materia->id_mat, 'estado_area' => 'activo']);
-        $tema = Tema::create(['nombre_tem' => 'Tema original', 'id_area' => $area->id_area, 'estado_tem' => 'activo']);
+        $materia = Materia::create(['nombre_mat' => 'Materia original'.$tag, 'codigo_mat' => 'M-'.Str::random(8), 'estado_mat' => 'activo']);
+        $area = AreaConocimiento::create(['nombre_area' => 'Área original'.$tag, 'id_mat' => $materia->id_mat, 'estado_area' => 'activo']);
+        $tema = Tema::create(['nombre_tem' => 'Tema original'.$tag, 'id_area' => $area->id_area, 'estado_tem' => 'activo']);
         $plan = PlantillaEvaluacion::create(['nombre_plan' => 'Plantilla ficticia INC03A', 'duracion_minutos_plan' => 7, 'estado_plan' => 'activa']);
         $questions = [];
         foreach ([30, 10, null] as $index => $order) {
@@ -69,6 +70,9 @@ class FijacionIntentoContractTest extends TestCase
         $id = (string) Str::uuid();
         DB::table('trazabilidad_epocas')->insert(['cobertura_id' => $id, 'ambito' => 'evaluacion_convencional', 'estado' => 'PREPARADA',
             'protocolo_version' => FijacionIntentoData::PROTOCOLO, 'huella_perimetro' => str_repeat('0', 64), 'revision_esquema' => 'fixture-no-certificado', 'registrada_at' => now()->utc()]);
+        if (DB::getDriverName() === 'sqlite') {
+            DB::table('trazabilidad_epocas')->where('cobertura_id', $id)->update(['estado' => 'ACTIVA', 'activada_at' => now()->utc()]);
+        }
 
         return $id;
     }
@@ -166,8 +170,9 @@ class FijacionIntentoContractTest extends TestCase
         $f = self::fixture();
         $otherProgram = ProgramaAcademico::create(['nombre_prog' => 'Otro programa', 'codigo_prog' => 'OTRO', 'estado_prog' => 'activo']);
         InscripcionAcademica::create(['id_post' => $f['post']->id_post, 'id_prog' => $otherProgram->id_prog, 'fecha_inscripcion' => today(), 'estado_inscripcion' => 'activo']);
-        $this->expectException(ValidationException::class);
-        self::capture($f);
+        $captured = self::capture($f);
+        $this->assertSame($f['i']->id_insc, $captured->inscripcionId);
+        $this->assertSame($f['program']->id_prog, $captured->programaId);
     }
 
     public function test_child_failure_rolls_back_new_parent_atomically(): void
@@ -196,17 +201,10 @@ class FijacionIntentoContractTest extends TestCase
         app(FijacionIntentoRepository::class)->leerPreparacion($id);
     }
 
-    public function test_activation_and_sealing_are_explicitly_blocked(): void
+    public function test_cut_requires_postgresql_and_explicit_a3_transaction(): void
     {
-        foreach (['fijar', 'activarEpoca'] as $method) {
-            try {
-                app(FijacionIntentoService::class)->$method();
-                $this->fail('Activación no autorizada.');
-            } catch (\LogicException $e) {
-                $this->assertStringContainsString('BLOQUEADA_INC03A', $e->getMessage());
-            }
-        }
-        $this->assertDatabaseCount('trazabilidad_epocas', 0);
+        $this->expectException(\LogicException::class);
+        app(FijacionIntentoService::class)->activarEpoca((string) Str::uuid());
     }
 
     public static function invalidAmounts(): array

@@ -5,6 +5,7 @@ namespace App\Domains\Evaluaciones\Services;
 use App\Domains\Evaluaciones\DTOs\PlantillaEvaluacionData;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
 use App\Domains\Evaluaciones\Repositories\PlantillaEvaluacionRepository;
+use App\Domains\Resultados\Services\FijacionIntentoService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -23,6 +24,7 @@ class PlantillaEvaluacionService
     public function create(PlantillaEvaluacionData $data): PlantillaEvaluacion
     {
         return DB::transaction(function () use ($data): PlantillaEvaluacion {
+            app(FijacionIntentoService::class)->bloquearEscritor();
             $ids = $this->preguntaIds($data);
             if ($data->estadoPlan === 'activa') {
                 $this->consistencia->validarPreguntasAplicables($ids);
@@ -37,9 +39,10 @@ class PlantillaEvaluacionService
     public function update(PlantillaEvaluacion $plantilla, PlantillaEvaluacionData $data): PlantillaEvaluacion
     {
         return DB::transaction(function () use ($plantilla, $data): PlantillaEvaluacion {
+            app(FijacionIntentoService::class)->bloquearEscritor();
             $plantilla = PlantillaEvaluacion::query()->lockForUpdate()->findOrFail($plantilla->getKey());
             if ((int) ($plantilla->duracion_minutos_plan ?: 60) !== (int) ($data->duracionMinutosPlan ?: 60)
-                && $plantilla->evaluacionesAplicadas()->where('estado_eval_apl', 'en_progreso')->exists()) {
+                && $plantilla->evaluacionesAplicadas()->whereNull('estado_traza')->where('estado_eval_apl', 'en_progreso')->exists()) {
                 throw ValidationException::withMessages([
                     'duracion_minutos_plan' => 'No puede cambiarse la duración mientras existan intentos en progreso.',
                 ]);
@@ -48,6 +51,10 @@ class PlantillaEvaluacionService
             $actuales = $this->estructuraActual($plantilla);
             $nueva = $this->estructuraNueva($data);
             $cambiaEstructura = $actuales !== $nueva;
+            if (($cambiaEstructura || $plantilla->estado_plan !== $data->estadoPlan)
+                && $plantilla->evaluacionesAplicadas()->whereNull('estado_traza')->where('estado_eval_apl', 'en_progreso')->exists()) {
+                throw ValidationException::withMessages(['plantilla' => 'La plantilla tiene un intento legacy abierto; requiere resolución individual.']);
+            }
             $seActiva = $plantilla->estado_plan !== 'activa' && $data->estadoPlan === 'activa';
 
             if ($data->estadoPlan === 'activa' && ($seActiva || $cambiaEstructura)) {
@@ -63,8 +70,12 @@ class PlantillaEvaluacionService
     public function changeStatus(PlantillaEvaluacion $plantilla): PlantillaEvaluacion
     {
         return DB::transaction(function () use ($plantilla): PlantillaEvaluacion {
+            app(FijacionIntentoService::class)->bloquearEscritor();
             $plantilla = PlantillaEvaluacion::query()->lockForUpdate()->findOrFail($plantilla->getKey());
             $estado = $plantilla->estado_plan === 'activa' ? 'inactiva' : 'activa';
+            if ($plantilla->evaluacionesAplicadas()->whereNull('estado_traza')->where('estado_eval_apl', 'en_progreso')->exists()) {
+                throw ValidationException::withMessages(['plantilla' => 'Debe resolverse el intento legacy abierto antes de cambiar el estado.']);
+            }
 
             if ($estado === 'activa') {
                 $this->consistencia->validarPreguntasAplicables(

@@ -3,20 +3,21 @@
 namespace App\Domains\Resultados\Repositories;
 
 use App\Domains\Resultados\DTOs\FijacionIntentoData;
+use App\Domains\Resultados\Models\EvaluacionAplicada;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
 
-/** Persistencia preparatoria únicamente. No convierte evaluaciones ni confirma una FIJADA. */
+/** Alta nueva exclusivamente: nunca convierte una evaluación legacy. */
 final class FijacionIntentoRepository
 {
     public function prepararNuevo(FijacionIntentoData $data, string $coberturaId): int
     {
         $this->requireTransaction();
-        $epoch = DB::table('trazabilidad_epocas')->where('cobertura_id', $coberturaId)->first();
-        if (! $epoch || $epoch->estado !== 'PREPARADA' || $epoch->activada_at !== null || $epoch->protocolo_version !== FijacionIntentoData::PROTOCOLO) {
-            throw new LogicException('INC03A: solo preparación sin cobertura acreditada.');
+        $epoch = DB::table('trazabilidad_epocas')->where('cobertura_id', $coberturaId)->sharedLock()->first();
+        if (! $epoch || $epoch->estado !== 'ACTIVA' || $epoch->activada_at === null || $epoch->protocolo_version !== FijacionIntentoData::PROTOCOLO) {
+            throw new LogicException('INC03: alta sin cobertura activa.');
         }
 
         // Unidad atómica incluso si el llamador captura una excepción de inserción hija.
@@ -24,7 +25,7 @@ final class FijacionIntentoRepository
             $now = CarbonImmutable::now('UTC')->format('Y-m-d H:i:sP');
             $id = DB::table('evaluaciones_aplicadas')->insertGetId([
                 'id_post' => $data->postulanteId, 'id_plantilla' => $data->plantillaId, 'id_sim' => $data->simulacroId,
-                'codigo_eval_apl' => 'PREP-'.Str::uuid(), 'tipo_eval_apl' => 'convencional',
+                'codigo_eval_apl' => 'EVA-F-'.Str::uuid(), 'tipo_eval_apl' => $data->simulacroId ? 'simulacro' : 'convencional',
                 'fecha_inicio_eval_apl' => $data->inicio->utc()->format('Y-m-d H:i:s'), 'estado_eval_apl' => 'en_progreso',
                 'puntaje_maximo_eval_apl' => FijacionIntentoData::decimal($data->maximoCentavos()), 'intentos_eval_apl' => 1,
                 'protocolo_asignacion_version' => FijacionIntentoData::PROTOCOLO, 'cobertura_id' => $coberturaId,
@@ -33,6 +34,7 @@ final class FijacionIntentoRepository
                 'inicio_fijado_at' => $data->inicio->utc()->format('Y-m-d H:i:sP'), 'vence_at' => $data->vence()->utc()->format('Y-m-d H:i:sP'),
                 'id_insc_fijada' => $data->inscripcionId, 'id_mat_fijada' => $data->matriculaId,
                 'id_prog_fijado' => $data->programaId, 'id_grupo_fijado' => $data->grupoId,
+                'id_sim_fijado' => $data->simulacroId,
                 'created_at' => $now, 'updated_at' => $now,
             ], 'id_eval_apl');
             foreach ($data->preguntas as $q) {
@@ -51,9 +53,37 @@ final class FijacionIntentoRepository
     public function leerPreparacion(int $id): FijacionIntentoData
     {
         $this->requireTransaction();
+
+        return $this->leerContrato($id, 'PREPARANDO');
+    }
+
+    public function leerFijada(int $id): FijacionIntentoData
+    {
+        return $this->leerContrato($id, 'FIJADA');
+    }
+
+    public function fijarNuevo(FijacionIntentoData $data, string $coberturaId): EvaluacionAplicada
+    {
+        $this->requireTransaction();
+
+        return DB::transaction(function () use ($data, $coberturaId) {
+            $id = $this->prepararNuevo($data, $coberturaId);
+            DB::table('evaluaciones_aplicadas')->where('id_eval_apl', $id)->update([
+                'estado_traza' => 'FIJADA', 'asignacion_fijada_at' => now()->utc()->format('Y-m-d H:i:s.uP'),
+            ]);
+            $model = EvaluacionAplicada::findOrFail($id);
+            $model->wasRecentlyCreated = true;
+
+            return $model;
+        });
+    }
+
+    private function leerContrato(int $id, string $estado): FijacionIntentoData
+    {
         $e = DB::table('evaluaciones_aplicadas')->where('id_eval_apl', $id)->first();
-        if (! $e || $e->estado_traza !== 'PREPARANDO' || $e->protocolo_asignacion_version !== FijacionIntentoData::PROTOCOLO || $e->asignacion_fijada_at !== null) {
-            throw new LogicException('No es una preparación compatible; no reinterpretar legacy o FIJADA.');
+        if (! $e || $e->estado_traza !== $estado || $e->protocolo_asignacion_version !== FijacionIntentoData::PROTOCOLO
+            || ($estado === 'FIJADA' ? $e->asignacion_fijada_at === null : $e->asignacion_fijada_at !== null)) {
+            throw new LogicException('Contrato incompatible; no reinterpretar registros legacy.');
         }
         $rows = DB::table('evaluacion_preguntas_asignadas')->where('id_eval_apl', $id)->orderBy('orden_asignado')->get()->map(fn ($q) => [
             'id_preg' => (int) $q->id_preg, 'orden' => (int) $q->orden_asignado,
@@ -84,7 +114,7 @@ final class FijacionIntentoRepository
     private function requireTransaction(): void
     {
         if (DB::transactionLevel() < 1) {
-            throw new LogicException('INC03A: preparación solo dentro de TX; aún no se puede confirmar.');
+            throw new LogicException('INC03: alta solo dentro de una transacción explícita.');
         }
     }
 }

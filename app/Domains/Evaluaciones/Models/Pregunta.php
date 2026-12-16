@@ -33,6 +33,7 @@ class Pregunta extends Model
     protected function casts(): array
     {
         return [
+            'version_de_id' => 'integer',
             'puntaje_preg' => 'decimal:2',
             'tiempo_estimado_seg_preg' => 'integer',
         ];

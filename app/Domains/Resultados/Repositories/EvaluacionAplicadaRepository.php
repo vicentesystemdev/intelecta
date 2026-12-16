@@ -5,13 +5,16 @@ namespace App\Domains\Resultados\Repositories;
 use App\Domains\Academico\Models\SimulacroProgramado;
 use App\Domains\Academico\Services\AmbitoDocenteService;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
+use App\Domains\Evaluaciones\Models\Pregunta;
 use App\Domains\Postulantes\Models\Postulante;
 use App\Domains\Resultados\DTOs\EvaluacionAplicadaData;
+use App\Domains\Resultados\DTOs\FijacionIntentoData;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Models\User;
 use App\Support\Validation\AcademicDatePolicy;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -42,12 +45,14 @@ class EvaluacionAplicadaRepository
         int $postulanteId,
         int $plantillaId,
         ?int $simulacroId = null,
+        ?int $inscripcionId = null,
     ): ?EvaluacionAplicada {
         return EvaluacionAplicada::query()
             ->where('id_post', $postulanteId)
             ->where('id_plantilla', $plantillaId)
             ->where('id_sim', $simulacroId)
             ->where('estado_eval_apl', 'en_progreso')
+            ->when($inscripcionId !== null, fn ($q) => $q->where(fn ($scope) => $scope->whereNull('estado_traza')->orWhere('id_insc_fijada', $inscripcionId)))
             ->latest('id_eval_apl')
             ->lockForUpdate()
             ->first();
@@ -113,11 +118,18 @@ class EvaluacionAplicadaRepository
             'respuestas',
         ]);
 
+        if ($evaluacion->esFijada()) {
+            $evaluacion->setRelation('plantilla', PlantillaEvaluacion::withTrashed()->findOrFail($evaluacion->id_plantilla));
+            $evaluacion->plantilla->setRelation('preguntas', $this->preguntasFijadas($evaluacion));
+        }
+
         return [
             'id_eval_apl' => $evaluacion->id_eval_apl,
             'codigo_eval_apl' => $evaluacion->codigo_eval_apl,
             'fecha_inicio_eval_apl' => $evaluacion->fecha_inicio_eval_apl,
             'estado_eval_apl' => $evaluacion->estado_eval_apl,
+            'estado_traza' => $evaluacion->estado_traza,
+            'contexto_academico' => $this->contexto($evaluacion),
             ...$this->tiempo($evaluacion),
             'borrador' => $evaluacion->respuestas->map(
                 fn ($respuesta) => app(RespuestaEvaluacionRepository::class)->borradorPublico($respuesta),
@@ -126,7 +138,7 @@ class EvaluacionAplicadaRepository
                 'id_plan' => $evaluacion->plantilla->id_plan,
                 'nombre_plan' => $evaluacion->plantilla->nombre_plan,
                 'descripcion_plan' => $evaluacion->plantilla->descripcion_plan,
-                'duracion_minutos_plan' => $evaluacion->plantilla->duracion_minutos_plan,
+                'duracion_minutos_plan' => $evaluacion->esFijada() ? $evaluacion->duracion_segundos_fijada / 60 : $evaluacion->plantilla->duracion_minutos_plan,
             ],
             'preguntas' => $evaluacion->plantilla->preguntas->map(
                 fn ($pregunta) => [
@@ -134,9 +146,9 @@ class EvaluacionAplicadaRepository
                     'enunciado_preg' => $pregunta->enunciado_preg,
                     'tipo_preg' => $pregunta->tipo_preg,
                     'dificultad_preg' => $pregunta->dificultad_preg,
-                    'materia' => $pregunta->tema?->area?->materia?->nombre_mat ?? 'Sin materia',
-                    'area' => $pregunta->tema?->area?->nombre_area ?? 'Sin área',
-                    'tema' => $pregunta->tema?->nombre_tem ?? 'Sin clasificación',
+                    'materia' => $evaluacion->esFijada() ? ($pregunta->taxonomia_fijada['materia'] ?? 'Sin materia') : ($pregunta->tema?->area?->materia?->nombre_mat ?? 'Sin materia'),
+                    'area' => $evaluacion->esFijada() ? ($pregunta->taxonomia_fijada['area'] ?? 'Sin área') : ($pregunta->tema?->area?->nombre_area ?? 'Sin área'),
+                    'tema' => $evaluacion->esFijada() ? ($pregunta->taxonomia_fijada['tema'] ?? 'Sin clasificación') : ($pregunta->tema?->nombre_tem ?? 'Sin clasificación'),
                     'orden' => $pregunta->pivot?->orden_pp,
                     'puntaje' => (float) ($pregunta->pivot?->puntaje_pp ?: $pregunta->puntaje_preg),
                     'alternativas' => $pregunta->alternativas->map(fn ($alternativa) => [
@@ -151,6 +163,13 @@ class EvaluacionAplicadaRepository
 
     public function vencimiento(EvaluacionAplicada $evaluacion): Carbon
     {
+        if ($evaluacion->esFijada()) {
+            if (! $evaluacion->vence_at) {
+                throw ValidationException::withMessages(['evaluacion' => 'Plazo FIJADA no verificable.']);
+            }
+
+            return $evaluacion->vence_at->copy();
+        }
         $evaluacion->loadMissing('plantilla');
         if (! $evaluacion->plantilla || ! $evaluacion->fecha_inicio_eval_apl) {
             throw ValidationException::withMessages(['evaluacion' => 'No se puede determinar el plazo de la evaluación.']);
@@ -180,10 +199,12 @@ class EvaluacionAplicadaRepository
             'respuestas.pregunta:id_preg,enunciado_preg,explicacion_preg,id_tem',
             'respuestas.pregunta.tema.area.materia',
         ]);
+        $fijadas = $evaluacion->esFijada() ? collect(app(FijacionIntentoRepository::class)->leerFijada($evaluacion->id_eval_apl)->preguntas)->keyBy('id_preg') : collect();
 
         return [
             'id_eval_apl' => $evaluacion->id_eval_apl,
             'codigo_eval_apl' => $evaluacion->codigo_eval_apl,
+            'contexto_academico' => $this->contexto($evaluacion),
             'plantilla' => $evaluacion->plantilla,
             'puntaje_total' => (float) $evaluacion->puntaje_total_eval_apl,
             'puntaje_maximo' => (float) $evaluacion->puntaje_maximo_eval_apl,
@@ -196,14 +217,41 @@ class EvaluacionAplicadaRepository
                 'id_resp_eval' => $respuesta->id_resp_eval,
                 'enunciado' => $respuesta->pregunta?->enunciado_preg,
                 'explicacion' => $respuesta->pregunta?->explicacion_preg,
-                'materia' => $respuesta->pregunta?->tema?->area?->materia?->nombre_mat ?? 'Sin materia',
-                'area' => $respuesta->pregunta?->tema?->area?->nombre_area ?? 'Sin área',
+                'materia' => $evaluacion->esFijada() ? ($fijadas[$respuesta->id_preg]['etiquetas']['materia'] ?? 'Sin materia') : ($respuesta->pregunta?->tema?->area?->materia?->nombre_mat ?? 'Sin materia'),
+                'area' => $evaluacion->esFijada() ? ($fijadas[$respuesta->id_preg]['etiquetas']['area'] ?? 'Sin área') : ($respuesta->pregunta?->tema?->area?->nombre_area ?? 'Sin área'),
+                'id_mat_asignada' => $fijadas[$respuesta->id_preg]['id_mat'] ?? null,
+                'id_area_asignada' => $fijadas[$respuesta->id_preg]['id_area'] ?? null,
+                'id_tem_asignado' => $fijadas[$respuesta->id_preg]['id_tem'] ?? null,
                 'alternativa' => $respuesta->alternativa,
                 'es_correcta' => $respuesta->es_correcta_resp,
                 'puntaje_obtenido' => (float) $respuesta->puntaje_obtenido_resp,
                 'puntaje_maximo' => (float) $respuesta->puntaje_maximo_resp,
             ])->values(),
         ];
+    }
+
+    public function contexto(EvaluacionAplicada $e): array
+    {
+        return $e->esFijada() ? ['estado' => 'VERIFICABLE_FIJADA', 'id_post' => $e->id_post, 'id_insc' => $e->id_insc_fijada,
+            'id_mat' => $e->id_mat_fijada, 'id_prog' => $e->id_prog_fijado, 'id_grupo' => $e->id_grupo_fijado, 'id_sim' => $e->id_sim_fijado]
+            : ['estado' => 'CONTEXTO_NO_VERIFICABLE'];
+    }
+
+    public function preguntasFijadas(EvaluacionAplicada $e): Collection
+    {
+        $d = app(FijacionIntentoRepository::class)->leerFijada($e->id_eval_apl);
+        $models = Pregunta::withTrashed()->with(['alternativas', 'tema.area.materia'])->whereIn('id_preg', array_column($d->preguntas, 'id_preg'))->get()->keyBy('id_preg');
+
+        return collect($d->preguntas)->mapWithKeys(function ($row) use ($models) {
+            $q = $models->get($row['id_preg']);
+            if (! $q) {
+                throw ValidationException::withMessages(['evaluacion' => 'Pregunta fijada no recuperable.']);
+            }
+            $q->setRelation('pivot', new Pivot(['orden_pp' => $row['orden'], 'puntaje_pp' => FijacionIntentoData::decimal($row['centavos'])]));
+            $q->setAttribute('taxonomia_fijada', $row['etiquetas']);
+
+            return [$q->id_preg => $q];
+        });
     }
 
     public function recentForPostulante(int $postulanteId, int $limit = 8): Collection

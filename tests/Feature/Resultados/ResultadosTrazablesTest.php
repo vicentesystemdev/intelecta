@@ -493,6 +493,7 @@ class ResultadosTrazablesTest extends TestCase
 
     public function test_ac03_ac05_saved_answers_close_once_and_update_performance_once(): void
     {
+        $this->travelTo(now()->startOfSecond());
         $evaluacion = $this->createOpenEvaluation();
         $this->actingAs($this->student);
         $this->guardar($evaluacion)->assertOk();
@@ -509,8 +510,9 @@ class ResultadosTrazablesTest extends TestCase
         $this->travel(5)->seconds();
         $this->post(route('estudiante.evaluaciones.enviar', $evaluacion))->assertRedirect();
         $this->assertSame($fin, $evaluacion->fresh()->fecha_fin_eval_apl->toISOString());
-        $this->assertSame(1, $writes);
-        $this->assertDatabaseCount((new RendimientoPostulante)->getTable(), 1);
+        // v0.11: legacy conserva nota pero no se atribuye a la última inscripción.
+        $this->assertSame(0, $writes);
+        $this->assertDatabaseCount((new RendimientoPostulante)->getTable(), 0);
         $this->assertDatabaseCount('respuestas_evaluacion', 1);
         $this->assertSame(1, DB::table('bitacora_sistema')->where('accion', 'finalizar_evaluacion')->count());
         $this->get(route('estudiante.evaluaciones', ['resultado' => $evaluacion->id_eval_apl]))

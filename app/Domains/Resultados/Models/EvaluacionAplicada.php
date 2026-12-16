@@ -38,6 +38,15 @@ class EvaluacionAplicada extends Model
     protected function casts(): array
     {
         return [
+            'inicio_fijado_at' => 'datetime',
+            'vence_at' => 'datetime',
+            'asignacion_fijada_at' => 'datetime',
+            'duracion_segundos_fijada' => 'integer',
+            'id_insc_fijada' => 'integer',
+            'id_mat_fijada' => 'integer',
+            'id_prog_fijado' => 'integer',
+            'id_grupo_fijado' => 'integer',
+            'id_sim_fijado' => 'integer',
             'fecha_inicio_eval_apl' => 'datetime',
             'fecha_fin_eval_apl' => 'datetime',
             'puntaje_total_eval_apl' => 'decimal:2',
@@ -51,6 +60,11 @@ class EvaluacionAplicada extends Model
     public function postulante(): BelongsTo
     {
         return $this->belongsTo(Postulante::class, 'id_post', 'id_post');
+    }
+
+    public function esFijada(): bool
+    {
+        return $this->estado_traza === 'FIJADA';
     }
 
     public function plantilla(): BelongsTo

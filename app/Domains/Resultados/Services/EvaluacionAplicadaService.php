@@ -6,7 +6,9 @@ use App\Domains\Academico\Models\InscripcionAcademica;
 use App\Domains\Academico\Models\SimulacroProgramado;
 use App\Domains\Academico\Services\ContextoAcademicoService;
 use App\Domains\Academico\Services\HabilitacionEfectivaService;
+use App\Domains\Evaluaciones\Models\Alternativa;
 use App\Domains\Evaluaciones\Models\PlantillaEvaluacion;
+use App\Domains\Evaluaciones\Models\Pregunta;
 use App\Domains\Evaluaciones\Services\ConsistenciaEvaluacionService;
 use App\Domains\Postulantes\Models\Postulante;
 use App\Domains\Resultados\DTOs\EnviarEvaluacionData;
@@ -35,8 +37,10 @@ class EvaluacionAplicadaService
         ?int $simulacroId = null,
         ?string $tipo = null,
         bool $historica = false,
+        ?int $inscripcionId = null,
     ): EvaluacionAplicada {
-        return DB::transaction(function () use ($postulante, $plantilla, $simulacroId, $tipo, $historica) {
+        return DB::transaction(function () use ($postulante, $plantilla, $simulacroId, $tipo, $historica, $inscripcionId) {
+            $cobertura = app(FijacionIntentoService::class)->bloquearEscritor();
             // Orden global del contexto compartido: Simulacro -> Grupo -> Programa ->
             // Postulante -> Plantilla. Dentro de cada tipo se bloquea por PK ascendente.
             // Las operaciones sin alguno de estos recursos conservan el orden relativo.
@@ -66,29 +70,48 @@ class EvaluacionAplicadaService
                 ]);
             }
 
-            $preguntas = $this->consistencia->validarPlantillaAplicable($plantilla);
-
             if ($simulacro) {
                 $this->validarInscripcionSimulacro($simulacro, $postulante);
             }
             if (! $historica) {
-                app(HabilitacionEfectivaService::class)->autorizar($postulante, $simulacroId ? 'simulacros' : 'evaluaciones', $simulacroId);
+                app(HabilitacionEfectivaService::class)->autorizar($postulante, $simulacroId ? 'simulacros' : 'evaluaciones', $simulacroId, $inscripcionId);
             }
 
             $open = $this->evaluaciones->findOpen(
                 $postulante->id_post,
                 $plantilla->id_plan,
                 $simulacroId,
+                $inscripcionId,
             );
             if ($open) {
+                if ($inscripcionId && $open->esFijada() && $open->id_insc_fijada !== $inscripcionId) {
+                    throw ValidationException::withMessages(['evaluacion' => 'El intento abierto pertenece a otro contexto; no se crea un circuito paralelo.']);
+                }
+
                 return $open;
+            }
+
+            $preguntas = $this->consistencia->validarPlantillaAplicable($plantilla);
+            if ($cobertura) {
+                if ($historica) {
+                    throw ValidationException::withMessages(['evaluacion' => 'No se crean históricos tras el corte.']);
+                }
+                $hab = app(HabilitacionEfectivaService::class)->contextual($postulante, $simulacroId, true, $inscripcionId);
+                if (! $hab) {
+                    throw ValidationException::withMessages(['contexto' => 'Debe seleccionarse una inscripción verificable.']);
+                }
+                if ($simulacro && ! AcademicDatePolicy::withinSimulationWindow($simulacro->fecha_sim?->format('Y-m-d'), $simulacro->hora_inicio_sim, $simulacro->hora_fin_sim)) {
+                    throw ValidationException::withMessages(['id_sim' => 'El simulacro está fuera de su ventana.']);
+                }
+
+                return app(FijacionIntentoService::class)->fijar($postulante->id_post, $plantilla->id_plan, $hab->id_insc, $cobertura, $simulacroId);
             }
 
             $maximo = round((float) $preguntas->sum(
                 fn ($pregunta) => (float) ($pregunta->pivot?->puntaje_pp ?: $pregunta->puntaje_preg),
             ), 2);
             if (! $historica) {
-                app(HabilitacionEfectivaService::class)->autorizar($postulante, $simulacroId ? 'simulacros' : 'evaluaciones', $simulacroId);
+                app(HabilitacionEfectivaService::class)->autorizar($postulante, $simulacroId ? 'simulacros' : 'evaluaciones', $simulacroId, $inscripcionId);
             }
 
             if ($simulacro && ! $historica && ! AcademicDatePolicy::withinSimulationWindow($simulacro->fecha_sim?->format('Y-m-d'), $simulacro->hora_inicio_sim, $simulacro->hora_fin_sim)) {
@@ -111,7 +134,7 @@ class EvaluacionAplicadaService
         array $seleccion,
     ): array {
         return DB::transaction(function () use ($evaluacion, $postulante, $seleccion) {
-            $evaluacion = $this->evaluaciones->lock($evaluacion);
+            $evaluacion = $this->bloquearOperacion($evaluacion);
             $this->asegurarPropietario($evaluacion, $postulante);
             if ($evaluacion->estado_eval_apl !== 'en_progreso') {
                 throw ValidationException::withMessages(['evaluacion' => 'La evaluación ya no admite respuestas.']);
@@ -120,19 +143,19 @@ class EvaluacionAplicadaService
             if ($this->estaVencida($evaluacion)) {
                 throw ValidationException::withMessages(['evaluacion' => 'El plazo terminó. No se admiten más cambios.']);
             }
-            app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim);
+            app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim, $evaluacion->esFijada() ? $evaluacion->id_insc_fijada : null);
             $preguntas = $this->preguntasVigentes($evaluacion, $plantilla);
             $pregunta = $preguntas->get((int) $seleccion['id_preg']);
             $alternativa = $pregunta?->alternativas->firstWhere('id_alt', (int) $seleccion['id_alt']);
             if (! $pregunta || ! $alternativa || $alternativa->estado_alt !== 'activo') {
                 throw ValidationException::withMessages(['respuestas' => 'La pregunta o alternativa no pertenece a la evaluación o no está activa.']);
             }
-            $this->validarSemantica($preguntas);
+            $this->validarSemantica($preguntas, $evaluacion->esFijada());
             if ($this->estaVencida($evaluacion)) {
                 throw ValidationException::withMessages(['evaluacion' => 'El plazo terminó. No se admiten más cambios.']);
             }
 
-            app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim);
+            app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim, $evaluacion->esFijada() ? $evaluacion->id_insc_fijada : null);
 
             return [
                 ...$this->respuestas->guardarBorrador(
@@ -154,7 +177,7 @@ class EvaluacionAplicadaService
         bool $alAcceder = false,
     ): EvaluacionAplicada {
         return DB::transaction(function () use ($evaluacion, $postulante, $alAcceder) {
-            $evaluacion = $this->evaluaciones->lock($evaluacion);
+            $evaluacion = $this->bloquearOperacion($evaluacion);
             $this->asegurarPropietario($evaluacion, $postulante);
             if ($evaluacion->estado_eval_apl === 'finalizada') {
                 return $evaluacion;
@@ -178,7 +201,7 @@ class EvaluacionAplicadaService
         string $deteccion = 'envío',
     ): EvaluacionAplicada {
         return DB::transaction(function () use ($evaluacion, $postulante, $data, $deteccion) {
-            $evaluacion = $this->evaluaciones->lock($evaluacion);
+            $evaluacion = $this->bloquearOperacion($evaluacion);
             $this->asegurarPropietario($evaluacion, $postulante);
             if ($evaluacion->estado_eval_apl === 'finalizada') {
                 return $evaluacion;
@@ -192,7 +215,7 @@ class EvaluacionAplicadaService
             $vencida = $this->estaVencida($evaluacion);
             // PT02: cerrar un intento vencido no concede acceso ni admite respuestas nuevas.
             if (! $vencida) {
-                app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim);
+                app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim, $evaluacion->esFijada() ? $evaluacion->id_insc_fijada : null);
             }
             $persistidas = $evaluacion->respuestas()->withTrashed()->get()->keyBy('id_preg');
             if ($persistidas->contains(fn ($respuesta) => $respuesta->trashed())
@@ -231,13 +254,13 @@ class EvaluacionAplicadaService
                 }
                 $selecciones[$pregunta->id_preg] = [$guardada, $enviada, $alternativa];
             }
-            $this->validarSemantica($preguntas);
+            $this->validarSemantica($preguntas, $evaluacion->esFijada());
 
             if (! $vencida && $this->estaVencida($evaluacion)) {
                 return $this->enviar($evaluacion, $postulante, new EnviarEvaluacionData([], null), $deteccion);
             }
             if (! $vencida) {
-                app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim);
+                app(HabilitacionEfectivaService::class)->autorizar($postulante, $evaluacion->id_sim ? 'simulacros' : 'evaluaciones', $evaluacion->id_sim, $evaluacion->esFijada() ? $evaluacion->id_insc_fijada : null);
             }
 
             foreach ($preguntas as $pregunta) {
@@ -259,7 +282,7 @@ class EvaluacionAplicadaService
 
             $evaluacion = $this->resultados->recalculate($evaluacion);
             $ahora = now();
-            $limite = (int) ($plantilla->duracion_minutos_plan ?: 60) * 60;
+            $limite = $evaluacion->esFijada() ? $evaluacion->duracion_segundos_fijada : (int) ($plantilla->duracion_minutos_plan ?: 60) * 60;
             $evaluacion->update([
                 'estado_eval_apl' => 'finalizada',
                 // El cierre diferido conserva su instante real, no una fecha pasada simulada.
@@ -295,6 +318,9 @@ class EvaluacionAplicadaService
 
     private function preguntasVigentes(EvaluacionAplicada $evaluacion, PlantillaEvaluacion $plantilla): Collection
     {
+        if ($evaluacion->esFijada()) {
+            return $this->evaluaciones->preguntasFijadas($evaluacion);
+        }
         $preguntas = $plantilla->preguntas()->withTrashed()
             ->with(['tema.area.materia', 'alternativas'])->lockForUpdate()->get()->keyBy('id_preg');
         if ($plantilla->estado_plan !== 'activa' || $plantilla->trashed()
@@ -312,8 +338,11 @@ class EvaluacionAplicadaService
         return $preguntas;
     }
 
-    private function validarSemantica(Collection $preguntas): void
+    private function validarSemantica(Collection $preguntas, bool $fijada = false): void
     {
+        if ($fijada) {
+            return;
+        } // STOP-02 protege semántica; baja del banco no invalida el contrato.
         try {
             foreach ($preguntas as $pregunta) {
                 $this->consistencia->validarPreguntaAplicable($pregunta);
@@ -322,6 +351,32 @@ class EvaluacionAplicadaService
             throw ValidationException::withMessages(['evaluacion' => 'La evaluación cambió y no puede finalizarse de forma consistente.']);
         }
 
+    }
+
+    /** Mismo orden para borrador/cierre y controlador: época, contexto, plantilla, preguntas, alternativas, intento. */
+    public function bloquearOperacion(EvaluacionAplicada $e): EvaluacionAplicada
+    {
+        if (DB::transactionLevel() < 1) {
+            throw new \LogicException('Operación fuera de TX.');
+        }
+        app(FijacionIntentoService::class)->bloquearLectura($e);
+        if ($e->id_sim) {
+            $sim = SimulacroProgramado::whereKey($e->id_sim)->lockForUpdate()->firstOrFail();
+            if ($sim->id_grupo) {
+                DB::table('grupos_academicos')->where('id_grupo', $sim->id_grupo)->lockForUpdate()->first();
+            }
+            DB::table('programas_academicos')->where('id_prog', $sim->id_prog)->lockForUpdate()->first();
+        }
+        $p = Postulante::whereKey($e->id_post)->lockForUpdate()->firstOrFail();
+        app(HabilitacionEfectivaService::class)->contextual($p, $e->id_sim, true, $e->esFijada() ? $e->id_insc_fijada : null);
+        $plan = PlantillaEvaluacion::withTrashed()->whereKey($e->id_plantilla)->lockForUpdate()->firstOrFail();
+        $ids = $e->esFijada()
+            ? DB::table('evaluacion_preguntas_asignadas')->where('id_eval_apl', $e->id_eval_apl)->pluck('id_preg')
+            : $plan->preguntas()->withTrashed()->pluck('preguntas.id_preg');
+        Pregunta::withTrashed()->whereIn('id_preg', $ids)->orderBy('id_preg')->lockForUpdate()->get();
+        Alternativa::whereIn('id_preg', $ids)->orderBy('id_preg')->orderBy('id_alt')->lockForUpdate()->get();
+
+        return $this->evaluaciones->lock($e);
     }
 
     private function bloquearContextoSimulacro(

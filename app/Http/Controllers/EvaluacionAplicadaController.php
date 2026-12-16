@@ -11,6 +11,7 @@ use App\Domains\Resultados\Actions\IniciarEvaluacionAplicadaAction;
 use App\Domains\Resultados\DTOs\EnviarEvaluacionData;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Domains\Resultados\Repositories\EvaluacionAplicadaRepository;
+use App\Domains\Resultados\Repositories\ResultadoAcademicoRepository;
 use App\Domains\Resultados\Services\EvaluacionAplicadaService;
 use App\Domains\Seguridad\Services\BitacoraService;
 use App\Http\Requests\Resultados\EnviarRespuestasEvaluacionRequest;
@@ -53,7 +54,7 @@ class EvaluacionAplicadaController extends Controller
                 ->first();
 
             $resultadoModel = null;
-            $habilitacion = $this->habilitacion($postulante, $evaluacion?->id_sim);
+            $habilitacion = $this->habilitacion($postulante, $evaluacion?->id_sim, $evaluacion?->esFijada() ? $evaluacion->id_insc_fijada : null);
             if ($evaluacion && ! $request->integer('resultado')) {
                 try {
                     if ($service->estaVencida($evaluacion)) {
@@ -87,6 +88,13 @@ class EvaluacionAplicadaController extends Controller
 
         return Inertia::render('Estudiante/Evaluaciones', [
             'postulanteVinculado' => (bool) $postulante,
+            'contextosDisponibles' => $postulante ? $postulante->inscripcionesAcademicas()->where('estado_inscripcion', 'activo')->with(['programa', 'grupo', 'habilitacion'])->get()->map(function ($i) {
+                $r = app(HabilitacionEfectivaService::class)->resolver($i->habilitacion);
+
+                return ['id_insc' => $i->id_insc, 'programa' => $i->programa?->nombre_prog, 'grupo' => $i->grupo?->nombre_grupo,
+                    'evaluaciones' => $r['efectivo']['evaluaciones'], 'simulacros' => $r['efectivo']['simulacros']];
+            })->values() : [],
+            'agregadosContextualizados' => $postulante ? app(ResultadoAcademicoRepository::class)->contextualizados($postulante->id_post) : null,
             'habilitacionAcademica' => $habilitacion,
             'observacionesAcademicas' => app(ObservacionAcademicaService::class)->paraEstudiante($request->user()),
             'estructuraResultadosDisponible' => $schemaReady,
@@ -113,6 +121,7 @@ class EvaluacionAplicadaController extends Controller
             plantilla: $plantilla,
             simulacroId: $request->validated('id_sim'),
             tipo: $request->validated('tipo_eval_apl'),
+            inscripcionId: $request->validated('id_insc'),
         );
 
         if ($evaluacion->wasRecentlyCreated) {
@@ -212,7 +221,7 @@ class EvaluacionAplicadaController extends Controller
         bool $alAcceder = false,
     ): EvaluacionAplicada {
         return DB::transaction(function () use ($evaluacion, $postulante, $data, $porVencimiento, $alAcceder) {
-            $bloqueada = app(EvaluacionAplicadaRepository::class)->lock($evaluacion);
+            $bloqueada = app(EvaluacionAplicadaService::class)->bloquearOperacion($evaluacion);
             $anterior = $bloqueada->estado_eval_apl;
             $evaluacion = $porVencimiento
                 ? app(EvaluacionAplicadaService::class)->cerrarVencida($bloqueada, $postulante, $alAcceder)
@@ -241,10 +250,10 @@ class EvaluacionAplicadaController extends Controller
         });
     }
 
-    private function habilitacion(?Postulante $postulante, ?int $simulacroId = null): array
+    private function habilitacion(?Postulante $postulante, ?int $simulacroId = null, ?int $inscripcionId = null): array
     {
         $resolver = app(HabilitacionEfectivaService::class);
-        $hab = $resolver->contextual($postulante, $simulacroId);
+        $hab = $resolver->contextual($postulante, $simulacroId, false, $inscripcionId);
         if ($hab) {
             return $resolver->presentar($hab)->only(['estado_hab', 'motivo_hab', 'habilitado_evaluaciones_hab', 'habilitado_simulacros_hab', 'habilitado_reportes_hab']);
         }

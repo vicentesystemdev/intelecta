@@ -44,12 +44,16 @@ export default function Evaluaciones({
     cierrePendiente = null,
     observacionesAcademicas = [],
     simulacrosProgramados = [],
+    contextosDisponibles = [],
+    agregadosContextualizados = null,
 }) {
     const { errors = {}, flash } = usePage().props;
     const [selectedTemplate, setSelectedTemplate] = useState(
         evaluacionActiva?.plantilla?.id_plan || plantillas[0]?.id_plan || '',
     );
     const [answers, setAnswers] = useState({});
+    const [selectedContext, setSelectedContext] = useState(contextosDisponibles.length === 1 ? contextosDisponibles[0].id_insc : '');
+    const context = contextosDisponibles.find(c => String(c.id_insc) === String(selectedContext));
     const [savedAnswers, setSavedAnswers] = useState({});
     const [saveStates, setSaveStates] = useState({});
     const [saveErrors, setSaveErrors] = useState({});
@@ -71,7 +75,9 @@ export default function Evaluaciones({
     activeRef.current = evaluacionActiva;
     secondsRef.current = secondsLeft;
 
-    const accessRestricted = evaluacionActiva?.id_sim
+    const accessRestricted = !evaluacionActiva && contextosDisponibles.length
+        ? context?.evaluaciones !== true
+        : evaluacionActiva?.id_sim
         ? habilitacionAcademica?.habilitado_simulacros_hab !== true
         : habilitacionAcademica?.habilitado_evaluaciones_hab !== true;
     const selected = useMemo(
@@ -256,7 +262,7 @@ export default function Evaluaciones({
     const start = () => {
         if (!selected || accessRestricted || !postulanteVinculado || !estructuraResultadosDisponible) return;
         router.post(route('estudiante.evaluaciones.iniciar', selected.id_plan),
-            {tipo_eval_apl: selected.dificultad_plan},
+            {tipo_eval_apl: selected.dificultad_plan, ...(selectedContext ? {id_insc: Number(selectedContext)} : {})},
             {preserveScroll: true, onStart: () => {processingRef.current = true; setProcessing(true);}, onFinish: () => {processingRef.current = false; setProcessing(false);}},
         );
     };
@@ -313,6 +319,20 @@ export default function Evaluaciones({
 
             <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
                 <StudentTrackingNav />
+                {!evaluacionActiva && contextosDisponibles.length > 0 && <section className="rounded-2xl border border-brand-border bg-brand-card p-5">
+                    <label htmlFor="contexto-evaluacion" className="font-bold">Contexto de la evaluación libre</label>
+                    <select id="contexto-evaluacion" value={selectedContext} onChange={e => setSelectedContext(e.target.value)} className="mt-2 block w-full rounded-lg text-slate-900">
+                        <option value="">Seleccione una inscripción</option>
+                        {contextosDisponibles.map(c => <option key={c.id_insc} value={c.id_insc}>{c.programa} · {c.grupo || 'Sin grupo'}{c.evaluaciones ? '' : ' · Acceso restringido'}</option>)}
+                    </select>
+                    <InputError message={errors.id_insc || errors.contexto} />
+                </section>}
+                {agregadosContextualizados && <section aria-label="Resultados por contexto" className="rounded-2xl border border-brand-border bg-brand-card p-5">
+                    <h2 className="font-bold">Resultados por programa y grupo</h2>
+                    {agregadosContextualizados.grupos.map(g => <p key={`${g.id_prog}:${g.id_grupo ?? 'NULL'}`}>Programa {g.id_prog} · {g.id_grupo ? `Grupo ${g.id_grupo}` : 'Sin grupo'}: {Number(g.promedio).toFixed(2)}% · {g.evaluaciones} evaluación(es)</p>)}
+                    {!agregadosContextualizados.elegibles && <p>No hay resultados con contexto verificado para este resumen.</p>}
+                    {!!agregadosContextualizados.excluidos.CONTEXTO_NO_VERIFICABLE && <p className="text-sm">{agregadosContextualizados.excluidos.CONTEXTO_NO_VERIFICABLE} resultado(s) histórico(s) sin contexto verificable: sus notas se conservan y no se incluyen en este resumen.</p>}
+                </section>}
                 {!evaluacionActiva && <section aria-label="Simulacros programados" className="space-y-3 rounded-2xl border border-brand-border bg-brand-card p-5">
                     <h2 className="font-bold">Simulacros programados</h2>
                     <p>Horario académico de Bolivia. La habilitación y la ventana se comprueban en el servidor al iniciar.</p>
@@ -681,6 +701,9 @@ export default function Evaluaciones({
                                 <h1 className="mt-4 text-2xl font-black">
                                     {resultado.plantilla?.nombre_plan}
                                 </h1>
+                                {resultado.contexto_academico?.estado === 'CONTEXTO_NO_VERIFICABLE'
+                                    ? <p className="mt-2 text-sm">Nota histórica conservada. Contexto académico no verificable.</p>
+                                    : resultado.contexto_academico && <p className="mt-2 text-sm">Programa {resultado.contexto_academico.id_prog} · Inscripción {resultado.contexto_academico.id_insc}</p>}
                                 <p className="mt-5 text-5xl font-black">
                                     {Number(resultado.porcentaje).toFixed(1)}%
                                 </p>

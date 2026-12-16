@@ -5,6 +5,7 @@ namespace App\Domains\Evaluaciones\Services;
 use App\Domains\Evaluaciones\DTOs\PreguntaData;
 use App\Domains\Evaluaciones\Models\Pregunta;
 use App\Domains\Evaluaciones\Repositories\PreguntaRepository;
+use App\Domains\Resultados\Services\FijacionIntentoService;
 use Illuminate\Support\Facades\DB;
 
 class PreguntaService
@@ -22,6 +23,7 @@ class PreguntaService
     public function create(PreguntaData $data): Pregunta
     {
         return DB::transaction(function () use ($data): Pregunta {
+            app(FijacionIntentoService::class)->bloquearEscritor();
             $this->consistencia->validarTaxonomia($data);
             $this->consistencia->validarAlternativas($data);
 
@@ -32,7 +34,9 @@ class PreguntaService
     public function update(Pregunta $pregunta, PreguntaData $data): Pregunta
     {
         return DB::transaction(function () use ($pregunta, $data): Pregunta {
+            app(FijacionIntentoService::class)->bloquearEscritor();
             $pregunta = Pregunta::query()->lockForUpdate()->findOrFail($pregunta->getKey());
+            $pregunta->alternativas()->orderBy('id_alt')->lockForUpdate()->get();
             $this->consistencia->validarTaxonomia($data);
             $this->consistencia->validarAlternativas($data);
 
@@ -43,6 +47,7 @@ class PreguntaService
     public function changeStatus(Pregunta $pregunta): Pregunta
     {
         return DB::transaction(function () use ($pregunta): Pregunta {
+            app(FijacionIntentoService::class)->bloquearEscritor();
             $pregunta = Pregunta::query()->lockForUpdate()->findOrFail($pregunta->getKey());
             $estado = $pregunta->estado_preg === 'activo' ? 'inactivo' : 'activo';
 

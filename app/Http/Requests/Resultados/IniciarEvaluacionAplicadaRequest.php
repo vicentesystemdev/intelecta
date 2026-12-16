@@ -15,6 +15,7 @@ class IniciarEvaluacionAplicadaRequest extends NormalizedFormRequest
     {
         return [
             'id_sim' => ['nullable', 'integer', 'exists:simulacros_programados,id_sim'],
+            'id_insc' => ['nullable', 'integer', 'exists:inscripciones_academicas,id_insc'],
             'tipo_eval_apl' => ['nullable', 'string', 'max:120'],
         ];
     }

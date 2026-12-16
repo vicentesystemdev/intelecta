@@ -116,7 +116,7 @@ class HabilitacionEfectivaService
         return $hab->refresh();
     }
 
-    public function contextual(?Postulante $post, ?int $simulacroId = null, bool $lock = false): ?HabilitacionAcademica
+    public function contextual(?Postulante $post, ?int $simulacroId = null, bool $lock = false, ?int $inscripcionId = null): ?HabilitacionAcademica
     {
         if (! $post) {
             return null;
@@ -129,6 +129,8 @@ class HabilitacionEfectivaService
             return null;
         }
         $inscripciones = InscripcionAcademica::where('id_post', $post->id_post)->where('estado_inscripcion', 'activo')
+            ->when($lock, fn ($q) => $q->orderBy('id_insc')->lockForUpdate())
+            ->when($inscripcionId !== null, fn ($q) => $q->whereKey($inscripcionId))
             ->when($sim, fn ($q) => $q->where('id_prog', $sim->id_prog)->when($sim->id_grupo, fn ($q) => $q->where('id_grupo', $sim->id_grupo)))->get();
         if ($inscripciones->count() !== 1) {
             return null;
@@ -147,9 +149,9 @@ class HabilitacionEfectivaService
         return $hab;
     }
 
-    public function autorizar(Postulante $post, string $actividad, ?int $sim = null): void
+    public function autorizar(Postulante $post, string $actividad, ?int $sim = null, ?int $inscripcionId = null): void
     {
-        $hab = $this->contextual($post, $sim, true);
+        $hab = $this->contextual($post, $sim, true, $inscripcionId);
         $r = $this->resolver($hab);
         if (! ($r['efectivo'][$actividad] ?? false)) {
             throw ValidationException::withMessages(['habilitacion' => 'Acceso a '.$actividad.' restringido: '.implode(', ', $r['causas_bloqueo'][$actividad] ?? ['CONTEXTO_NO_VERIFICABLE'])]);

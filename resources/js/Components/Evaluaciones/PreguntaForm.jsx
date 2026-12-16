@@ -34,6 +34,7 @@ export default function PreguntaForm({
     onCancel = null,
 }) {
     const existing = pregunta?.alternativas?.map((item, index) => ({
+        id_alt: item.id_alt,
         texto_alt: item.texto_alt,
         letra_alt: item.letra_alt || letters[index],
         es_correcta_alt: Boolean(item.es_correcta_alt),
