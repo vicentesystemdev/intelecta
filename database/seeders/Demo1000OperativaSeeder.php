@@ -87,7 +87,7 @@ class Demo1000OperativaSeeder extends Seeder
             $u = $teachers[$n % $teachers->count()];
             $p = PersonalInstitucional::forceCreate(['user_id' => $u->id, 'nombres' => 'Docente ficticio', 'apellidos' => 'DEMO '.($n + 1), 'estado' => 'activo']);
             $t = TutorAcademico::create(['personal_id' => $p->id_personal, 'especialidad_tutor' => 'Seguimiento académico DEMO', 'estado_tutor' => 'activo']);
-            AsignacionTutor::create(['id_tutor' => $t->id_tutor, 'id_prog' => $g->id_prog, 'id_grupo' => $g->id_grupo, 'materia_referencia_asig' => 'Materias de demostración', 'rol_asig' => 'Tutor académico', 'fecha_inicio_asig' => today()->subWeeks(6), 'estado_asig' => 'activo']);
+            AsignacionTutor::create(['id_tutor' => $t->id_tutor, 'id_prog' => $g->id_prog, 'id_grupo' => $g->id_grupo, 'materia_referencia_asig' => 'Materias de demostración', 'rol_asig' => 'Tutor académico', 'fecha_inicio_asig' => today('America/La_Paz')->subWeeks(6), 'estado_asig' => 'activo']);
         }
     }
 
@@ -95,7 +95,7 @@ class Demo1000OperativaSeeder extends Seeder
     {
         foreach (MatriculaAcademica::orderBy('id_mat')->cursor() as $m) {
             $overdue = $m->id_post > 980 && $m->id_post % 7 === 0;
-            CuotaAcademica::create(['id_mat' => $m->id_mat, 'nro_cuota' => 1, 'concepto_cuota' => 'Cuota ficticia de demostración, no arancel institucional', 'monto_cuota' => 100, 'fecha_vencimiento_cuota' => $overdue ? today()->subDay() : today()->addDays(15), 'estado_cuota' => $overdue ? 'pendiente' : 'pagada', 'fecha_pago_cuota' => $overdue ? null : today(), 'metodo_pago_cuota' => $overdue ? null : 'DEMO']);
+            CuotaAcademica::create(['id_mat' => $m->id_mat, 'nro_cuota' => 1, 'concepto_cuota' => 'Cuota ficticia de demostración, no arancel institucional', 'monto_cuota' => 100, 'fecha_vencimiento_cuota' => $overdue ? today('America/La_Paz')->subDay() : today('America/La_Paz')->addDays(15), 'estado_cuota' => $overdue ? 'pendiente' : 'pagada', 'fecha_pago_cuota' => $overdue ? null : today('America/La_Paz'), 'metodo_pago_cuota' => $overdue ? null : 'DEMO']);
         }
     }
 

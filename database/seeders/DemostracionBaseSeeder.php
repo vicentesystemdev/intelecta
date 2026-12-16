@@ -44,7 +44,7 @@ class DemostracionBaseSeeder extends Seeder
         DB::transaction(function () {
             $this->call([RolesAndUsersSeeder::class, MateriasSeeder::class, AreasConocimientoSeeder::class, TemasSeeder::class, PreguntasSeeder::class, PreguntasCienciasSeeder::class]);
             for ($p = 1; $p <= 2; $p++) {
-                $program = ProgramaAcademico::create(['codigo_prog' => 'DEMO-P'.$p, 'nombre_prog' => 'Programa académico ficticio '.$p, 'estado_prog' => 'activo', 'fecha_inicio_prog' => today()->subWeeks(6), 'fecha_fin_prog' => today()->addWeeks(6)]);
+                $program = ProgramaAcademico::create(['codigo_prog' => 'DEMO-P'.$p, 'nombre_prog' => 'Programa académico ficticio '.$p, 'estado_prog' => 'activo', 'fecha_inicio_prog' => today('America/La_Paz')->subWeeks(6), 'fecha_fin_prog' => today('America/La_Paz')->addWeeks(6)]);
                 for ($g = 1; $g <= 2; $g++) {
                     GrupoAcademico::create(['id_prog' => $program->id_prog, 'codigo_grupo' => 'DEMO-'.$p.'-'.$g, 'nombre_grupo' => 'Grupo ficticio '.$p.'-'.$g, 'estado_grupo' => 'activo', 'capacidad_grupo' => 300]);
                 }
@@ -98,8 +98,8 @@ class DemostracionBaseSeeder extends Seeder
                 $user ??= User::forceCreate(['name' => 'Persona ficticia '.$n, 'email' => $email, 'password' => $password, 'email_verified_at' => now(), 'estado_cuenta' => EstadoCuenta::ACTIVA]);
                 $user->assignRole('Estudiante');
                 $post = Postulante::forceCreate(['observaciones_post' => $code, 'nombres_post' => 'Persona ficticia', 'apellidos_post' => (string) $n, 'email_post' => $email, 'gestion_post' => 2026, 'estado_post' => 'activo', 'user_id' => $user->id]);
-                $i = InscripcionAcademica::create(['id_post' => $post->id_post, 'id_prog' => $group->id_prog, 'id_grupo' => $group->id_grupo, 'fecha_inscripcion' => today()->subWeeks(6), 'estado_inscripcion' => 'activo']);
-                $m = MatriculaAcademica::create(['id_insc' => $i->id_insc, 'id_post' => $post->id_post, 'id_prog' => $group->id_prog, 'id_grupo' => $group->id_grupo, 'fecha_matricula_mat' => today()->subWeeks(6), 'monto_matricula_mat' => 100, 'estado_matricula_mat' => 'activa']);
+                $i = InscripcionAcademica::create(['id_post' => $post->id_post, 'id_prog' => $group->id_prog, 'id_grupo' => $group->id_grupo, 'fecha_inscripcion' => today('America/La_Paz')->subWeeks(6), 'estado_inscripcion' => 'activo']);
+                $m = MatriculaAcademica::create(['id_insc' => $i->id_insc, 'id_post' => $post->id_post, 'id_prog' => $group->id_prog, 'id_grupo' => $group->id_grupo, 'fecha_matricula_mat' => today('America/La_Paz')->subWeeks(6), 'monto_matricula_mat' => 100, 'estado_matricula_mat' => 'activa']);
                 app(HabilitacionAcademicaRepository::class)->syncForMatricula($m);
             });
         }
