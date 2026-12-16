@@ -18,6 +18,7 @@ use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -58,4 +59,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(
             fn (AuthorizationException $exception, Request $request) => $forbidden($request),
         );
+        $exceptions->render(function (HttpExceptionInterface $exception, Request $request) use ($forbidden) {
+            if ($exception->getStatusCode() === 403 && ! $request->expectsJson()) {
+                return $forbidden($request);
+            }
+        });
     })->create();

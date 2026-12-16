@@ -677,7 +677,7 @@ export default function Index({
                     <Field {...validationProps('fecha_pago_cuota', { required: cuotaForm.data.estado_cuota === 'pagada' })}
                         type="date"
                         label="Fecha de pago"
-                        max={localToday()}
+                        max={fechaHoy}
                         value={cuotaForm.data.fecha_pago_cuota}
                         onChange={(event) =>
                             cuotaForm.setData('fecha_pago_cuota', event.target.value)

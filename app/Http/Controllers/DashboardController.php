@@ -93,6 +93,9 @@ class DashboardController extends Controller
             $gestionInstitucional = $academico->dashboardMetrics();
         }
 
+        $gestionInstitucional['referenciasHistoricas'] = Schema::hasTable('rendimientos_postulante')
+            ? DB::table('rendimientos_postulante')->count() : 0;
+
         return Inertia::render('Admin/Dashboard', [
             'metricas' => [
                 'postulantes' => Postulante::count(),

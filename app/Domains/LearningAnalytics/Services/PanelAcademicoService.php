@@ -29,7 +29,12 @@ final class PanelAcademicoService
             $q->whereKey($filters['id_grupo']);
         }
 
-        return $q->orderBy('id_grupo')->pluck('id_grupo')->all();
+        $groups = $q->orderBy('id_grupo')->pluck('id_grupo')->all();
+        if (! empty($filters['id_grupo'])) {
+            abort_unless(in_array((int) $filters['id_grupo'], $groups, true), 403, 'El grupo solicitado no pertenece a tu ámbito académico autorizado.');
+        }
+
+        return $groups;
     }
 
     public function calcular(User $user, array $filters = []): array

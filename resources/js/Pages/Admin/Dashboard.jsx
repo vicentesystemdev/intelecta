@@ -188,13 +188,13 @@ export default function Dashboard({
             icon: CalendarDays,
         },
         {
-            label: 'Promedio institucional',
-            value: Number(gestionInstitucional.promedioInstitucional ?? 0).toFixed(1),
+            label: 'Promedio histórico referencial',
+            value: gestionInstitucional.referenciasHistoricas > 0 ? Number(gestionInstitucional.promedioInstitucional).toFixed(1) : 'Sin registros',
             icon: BarChart3,
         },
         {
-            label: 'Seguimiento prioritario',
-            value: gestionInstitucional.seguimientoPrioritario ?? 0,
+            label: 'Seguimiento histórico prioritario',
+            value: gestionInstitucional.referenciasHistoricas > 0 ? gestionInstitucional.seguimientoPrioritario : 'Sin registros',
             icon: Users,
         },
         {
@@ -301,7 +301,7 @@ export default function Dashboard({
                 <SectionHeading
                     eyebrow="Gestión institucional"
                     title="Operación académica"
-                    description="Programas, grupos, inscripciones, simulacros y seguimiento institucional."
+                    description="Programas, grupos e inscripciones. Los indicadores históricos no agregan las evaluaciones FIJADA; consulta Resultados Académicos y Seguimiento por materia para los resultados actuales."
                 />
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {institutionalMetrics.map(({ label, value, icon: Icon }) => (

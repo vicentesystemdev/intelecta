@@ -1,4 +1,5 @@
 import InputError from '@/Components/InputError';
+import ConfirmModal from '@/Components/ConfirmModal';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Progress } from '@/Components/ui/progress';
 import StudentTrackingNav from '@/Components/Estudiante/StudentTrackingNav';
@@ -59,6 +60,7 @@ export default function Evaluaciones({
     const [saveErrors, setSaveErrors] = useState({});
     const [processing, setProcessing] = useState(false);
     const [closeError, setCloseError] = useState('');
+    const [confirmClose, setConfirmClose] = useState(null);
     const [secondsLeft, setSecondsLeft] = useState(evaluacionActiva?.segundos_restantes ?? 0);
     const activeRef = useRef(evaluacionActiva);
     const attemptRef = useRef(null);
@@ -675,7 +677,7 @@ export default function Evaluaciones({
                         <div className="flex justify-end">
                             <button
                                 type="button"
-                                onClick={() => submit(false)}
+                                onClick={() => setConfirmClose(evaluacionActiva.id_eval_apl)}
                                 disabled={
                                     processing ||
                                     pendingCount > 0 || secondsLeft <= 0 || accessRestricted ||
@@ -829,6 +831,16 @@ export default function Evaluaciones({
                         </div>
                     </section>
                 )}
+                <ConfirmModal
+                    open={!!evaluacionActiva && confirmClose === evaluacionActiva.id_eval_apl && secondsLeft > 0}
+                    onOpenChange={open => setConfirmClose(open ? evaluacionActiva?.id_eval_apl : null)}
+                    title="Finalizar evaluación"
+                    message="¿Confirmas que deseas finalizar y calificar esta evaluación?"
+                    supportingText="Después de finalizar no podrás cambiar las respuestas. El vencimiento se sigue controlando en el servidor."
+                    confirmLabel="Sí, finalizar y calificar"
+                    processing={processing}
+                    onConfirm={() => { setConfirmClose(null); submit(false); }}
+                />
             </main>
         </AuthenticatedLayout>
     );

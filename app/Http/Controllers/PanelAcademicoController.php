@@ -31,7 +31,7 @@ class PanelAcademicoController extends Controller
         if (! empty($f['id_grupo'])) {
             abort_unless(in_array((int) $f['id_grupo'], $groups, true), 403);
         }
-        $options = $ambito->grupos(GrupoAcademico::query(), $r->user(), 'resultados.ver')->get(['id_grupo', 'id_prog', 'nombre_grupo']);
+        $options = $ambito->grupos(GrupoAcademico::query(), $r->user(), 'resultados.ver')->with('programa:id_prog,nombre_prog')->get(['id_grupo', 'id_prog', 'nombre_grupo']);
 
         return Inertia::render('Academico/Panel', [
             'panel' => $service->calcular($r->user(), $f), 'distractores' => $d->calcular($r->user(), $f), 'filtros' => $f,

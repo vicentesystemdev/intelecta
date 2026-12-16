@@ -80,7 +80,7 @@ export default function Show({
             />
 
             <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <MetricTile label="Promedio general" value={score(rendimiento?.promedio_general_rend)} note="Rendimiento preliminar sobre 100" icon={Award} tone="accent" />
+                <MetricTile label="Promedio histórico referencial" value={score(rendimiento?.promedio_general_rend)} note="No agrega resultados FIJADA. Ver Evaluaciones aplicadas." icon={Award} tone="accent" />
                 <MetricTile label="Asistencia" value={`${score(asistencia?.porcentaje ?? rendimiento?.asistencia_porcentaje_rend)}%`} note="Participación en el ciclo" icon={CalendarCheck2} tone="success" />
                 <MetricTile label="Posición" value={posicion ? `#${posicion}` : '—'} note="Ranking del programa académico" icon={Target} tone="primary" />
                 <MetricTile label="Percentil aproximado" value={percentil !== null ? `${percentil}` : '—'} note="Ubicación relativa referencial" icon={BookOpenCheck} tone="info" />

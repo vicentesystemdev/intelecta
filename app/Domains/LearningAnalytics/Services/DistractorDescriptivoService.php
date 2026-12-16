@@ -3,6 +3,7 @@
 namespace App\Domains\LearningAnalytics\Services;
 
 use App\Domains\Cat\Models\IntentoCat;
+use App\Domains\Evaluaciones\Models\Materia;
 use App\Domains\Resultados\Models\EvaluacionAplicada;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -16,6 +17,11 @@ final class DistractorDescriptivoService
     {
         abort_unless($user->can('resultados.ver'), 403);
         $groups = $this->panel->grupos($user, $filters);
+        if (! empty($filters['id_mat']) && Materia::whereKey($filters['id_mat'])->value('codigo_mat') !== 'MAT') {
+            return ['materia' => 'MAT', 'naturaleza' => 'DESCRIPTIVO EXPERIMENTAL · solo Matemática',
+                'denominador' => 'El filtro seleccionado corresponde a otra materia. Los distractores se analizan exclusivamente para Matemática.',
+                'items' => [], 'patrones_por_tema' => [], 'limites' => ['No se muestran respuestas de Matemática como si pertenecieran a la materia seleccionada.']];
+        }
         $buckets = [];
         $from = isset($filters['desde']) ? CarbonImmutable::parse($filters['desde'], 'America/La_Paz')->utc()->format('Y-m-d H:i:s.u') : null;
         $until = isset($filters['hasta']) ? CarbonImmutable::parse($filters['hasta'], 'America/La_Paz')->addDay()->utc()->format('Y-m-d H:i:s.u') : null;
