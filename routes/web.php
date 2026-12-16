@@ -5,6 +5,7 @@ use App\Domains\Academico\Services\AmbitoDocenteService;
 use App\Domains\Institucional\Models\Carrera;
 use App\Domains\Institucional\Models\Colegio;
 use App\Http\Controllers\Admin\BitacoraSistemaController;
+use App\Http\Controllers\Admin\CopiaSeguridadController;
 use App\Http\Controllers\Admin\RolPermisoController;
 use App\Http\Controllers\Admin\UsuarioController;
 use App\Http\Controllers\Analisis\ObservatorioController;
@@ -400,6 +401,8 @@ Route::middleware('auth')->group(function () {
             });
 
             Route::prefix('sistema')->middleware('security')->group(function () {
+                Route::get('/copias-seguridad', [CopiaSeguridadController::class, 'index'])->name('admin.sistema.backups.index');
+                Route::post('/copias-seguridad', [CopiaSeguridadController::class, 'store'])->name('admin.sistema.backups.store');
                 Route::get('/usuarios', [UsuarioController::class, 'index'])
                     ->middleware('permission:usuarios.ver')
                     ->name('admin.sistema.usuarios');

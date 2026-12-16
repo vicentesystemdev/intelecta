@@ -86,6 +86,7 @@ const navigationGroups = [
     {
         label: 'ADMINISTRACIÓN DEL SISTEMA',
         items: [
+            { label: 'Copias de seguridad', icon: ShieldCheck, href: '/admin/sistema/copias-seguridad', routeName: 'admin.sistema.backups.*', superOnly: true },
             { label: 'Usuarios', icon: Users, href: '/admin/sistema/usuarios', routeName: 'admin.sistema.usuarios', permission: 'usuarios.ver' },
             { label: 'Roles y Permisos', icon: ShieldCheck, href: '/admin/sistema/roles-permisos', routeName: 'admin.sistema.roles-permisos', permission: 'roles-permisos.ver' },
             { label: 'Bitácora del Sistema', icon: ClipboardList, href: '/admin/sistema/bitacora', routeName: 'admin.sistema.bitacora.*', permission: 'bitacora.ver' },
@@ -106,7 +107,7 @@ export default function AppSidebar({ open = false, onClose = () => {} }) {
         .map((group) => ({
             ...group,
             items: group.items.filter(
-                ({ permission, organization, anyPermissions }) => organization
+                ({ permission, organization, anyPermissions, superOnly }) => superOnly ? isSuperAdministrator : organization
                     ? Boolean(auth.organization?.[organization])
                     : anyPermissions ? isSuperAdministrator || anyPermissions.some((permission) => permissions.includes(permission))
                     : isSuperAdministrator ||
