@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\RolPermisoController;
 use App\Http\Controllers\Admin\UsuarioController;
 use App\Http\Controllers\Analisis\ObservatorioController;
 use App\Http\Controllers\AreaConocimientoController;
+use App\Http\Controllers\BancoIntegridadController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Estudiante\SeguimientoAcademicoController;
 use App\Http\Controllers\EvaluacionAplicadaController;
@@ -469,3 +470,6 @@ Route::middleware('auth')->group(function () {
 });
 
 require __DIR__.'/auth.php';
+
+Route::middleware(['auth', 'verified', 'permission:preguntas.ver'])->get('/banco-integridad', [BancoIntegridadController::class, 'index'])->name('banco.integridad');
+Route::middleware(['auth', 'verified', 'permission:preguntas.editar'])->post('/alternativas/{alternativa}/clasificacion', [BancoIntegridadController::class, 'clasificar'])->name('distractores.clasificar');

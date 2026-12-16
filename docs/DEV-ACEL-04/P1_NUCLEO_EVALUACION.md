@@ -13,3 +13,13 @@ Prueba PostgreSQL aislada en `r01_ed2126a210ce` de `intelecta_inc01a_test_202612
 Evidencia local: `D:/INTELECTA_BETA03/DEV-ACEL04-20261216/PG-*`. Sin cambios en `intelecta_beta03`, original o F07. La autorización v0.15 sustituye la incorporación a la base anterior por una base nueva de trabajo.
 
 P1 restante (flujo FIJADA/banco/distractores): en ejecución. H01-B/Gate 1 no cerrado.
+
+## Banco y base nueva
+
+Inventario P1 adicional: migraciones 050500 (precisión temporal de sello) y 050600 (clasificaciones pedagógicas inmutables por id_alt), ConsistenciaEvaluacionService, BancoIntegridadService/Controller, PreguntaController, rutas web, BancoIntegridad.jsx, DistractorClassification.jsx, Show.jsx, AppSidebar.jsx, DemostracionBaseSeeder y dos pruebas focales. No se cambia ninguna migración ejecutada previamente.
+
+La precisión timestamp(0) del sello podía redondearse antes de una activación en la misma fracción de segundo. La nueva columna conserva seis decimales; no modifica el significado ni reconstruye sellos pasados. La comprobación PG de instalación nueva ejecutó 51 migraciones, banco con cero preguntas no elegibles, 12 postulantes ficticios y transición A0–A5 durable. Rol nuevo beta04_app sin LOGIN durante el corte, sin CONNECT PUBLIC; una única sesión, sin aplicación apuntando al nuevo destino. Se habilitó LOGIN y una regla HBA exacta nueva solo para esa base/rol local; los bytes de reglas anteriores se conservaron. La instancia no se reinició. Base previa intelecta_beta03 sin migrar ni eliminar.
+
+El banco rechaza alternativas duplicadas y taxonomía incompleta; informa coincidencias de enunciado para revisión sin borrados automáticos. Huella de contenido por instrumento convencional. Clasificación MAT opcional, con autor, fecha, procedencia y significado; una entrada por versión de alternativa, sin modificar claves ni parámetros. Su ausencia se conserva como no clasificada.
+
+SQLite focal: 29 pruebas, 86 aserciones PASS. Evidencia PG nueva: `DEV-ACEL04-20261216/P1-*/corte.json`. Validación HTTP e incorporación en curso; no se declaran todavía acreditadas.

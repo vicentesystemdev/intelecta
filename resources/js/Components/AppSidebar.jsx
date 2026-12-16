@@ -66,6 +66,7 @@ const navigationGroups = [
             { label: 'Materias', icon: BookOpenCheck, href: '/admin/evaluaciones/materias', routeName: 'admin.evaluaciones.materias', permission: 'materias.ver' },
             { label: 'Áreas de Conocimiento', icon: Layers3, href: '/areas-conocimiento', routeName: 'areas-conocimiento.*', permission: 'areas.ver' },
             { label: 'Temas Académicos', icon: Tags, href: '/temas', routeName: 'temas.*', permission: 'temas.ver' },
+            { label: 'Cobertura del banco', icon: BookCopy, href: '/banco-integridad', routeName: 'banco.integridad', permission: 'preguntas.ver' },
             { label: 'Banco de Preguntas', icon: FileQuestion, href: '/preguntas', routeName: 'preguntas.*', permission: 'preguntas.ver' },
             { label: 'Plantillas de Evaluación', icon: BookCopy, href: '/plantillas-evaluacion', routeName: 'plantillas-evaluacion.*', permission: 'plantillas.ver' },
             { label: 'Resultados Académicos', icon: ListChecks, href: '/admin/evaluaciones/resultados', routeName: 'admin.evaluaciones.resultados', permission: 'resultados.ver' },

@@ -77,6 +77,16 @@ class ConsistenciaEvaluacionService
             return;
         }
 
+        if (! $data->idTem) {
+            throw ValidationException::withMessages(['id_tem' => 'Una pregunta activa requiere tema, área y materia verificables.']);
+        }
+        $activas = collect($data->alternativas)->filter(fn ($a) => ($a['estado_alt'] ?? 'activo') === 'activo');
+        foreach (['texto_alt', 'letra_alt', 'orden_alt'] as $key) {
+            $values = $activas->map(fn ($a) => mb_strtolower(trim((string) ($a[$key] ?? ''))));
+            if ($values->contains('') || $values->unique()->count() !== $values->count()) {
+                throw ValidationException::withMessages(['alternativas' => 'Las alternativas activas requieren textos, letras y órdenes no repetidos.']);
+            }
+        }
         $esperadas = match ($data->tipoPreg) {
             'opcion_multiple' => 5,
             'verdadero_falso' => 2,

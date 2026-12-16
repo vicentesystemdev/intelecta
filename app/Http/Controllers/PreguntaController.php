@@ -13,6 +13,7 @@ use App\Http\Requests\Evaluaciones\StorePreguntaRequest;
 use App\Http\Requests\Evaluaciones\UpdatePreguntaRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -58,6 +59,7 @@ class PreguntaController extends Controller
     {
         return Inertia::render('Evaluaciones/Preguntas/Show', [
             'pregunta' => $service->find($pregunta->getKey()),
+            'clasificaciones' => DB::table('distractor_clasificaciones')->whereIn('id_alt', $pregunta->alternativas()->pluck('id_alt'))->get()->keyBy('id_alt'),
             'permisos' => $this->permissions($request),
         ]);
     }
