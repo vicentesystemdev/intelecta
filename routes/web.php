@@ -31,6 +31,7 @@ use App\Http\Controllers\MateriaController;
 use App\Http\Controllers\PanelAcademicoController;
 use App\Http\Controllers\PlantillaEvaluacionController;
 use App\Http\Controllers\PostulanteController;
+use App\Http\Controllers\PrediccionO2Controller;
 use App\Http\Controllers\PreguntaController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReporteAcademicoController;
@@ -482,3 +483,5 @@ Route::middleware(['auth', 'verified', 'permission:resultados.ver', 'permission:
     Route::post('/academico/sesiones', [PanelAcademicoController::class, 'sesion'])->middleware('permission:asistencia.crear')->name('academico.sesiones');
     Route::get('/academico/seguimiento/exportar/{format}', [PanelAcademicoController::class, 'export'])->middleware('permission:reportes.ver')->name('academico.export');
 });
+
+Route::middleware(['auth', 'verified', 'permission:resultados.ver'])->get('/academico/prediccion-o2', [PrediccionO2Controller::class, 'index'])->name('academico.prediccion');

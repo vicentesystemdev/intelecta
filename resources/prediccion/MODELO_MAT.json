@@ -1,0 +1,503 @@
+{
+  "candidatos": {
+    "arbol_regresion": {
+      "ajuste": "OK",
+      "arbol": {
+        "hijo_derecho": [
+          14,
+          7,
+          4,
+          -1,
+          6,
+          -1,
+          -1,
+          11,
+          10,
+          -1,
+          -1,
+          13,
+          -1,
+          -1,
+          22,
+          19,
+          18,
+          -1,
+          -1,
+          21,
+          -1,
+          -1,
+          26,
+          25,
+          -1,
+          -1,
+          28,
+          -1,
+          -1
+        ],
+        "hijo_izquierdo": [
+          1,
+          2,
+          3,
+          -1,
+          5,
+          -1,
+          -1,
+          8,
+          9,
+          -1,
+          -1,
+          12,
+          -1,
+          -1,
+          15,
+          16,
+          17,
+          -1,
+          -1,
+          20,
+          -1,
+          -1,
+          23,
+          24,
+          -1,
+          -1,
+          27,
+          -1,
+          -1
+        ],
+        "hojas": 15,
+        "muestras_nodo": [
+          700,
+          364,
+          87,
+          27,
+          60,
+          21,
+          39,
+          277,
+          111,
+          20,
+          91,
+          166,
+          45,
+          121,
+          336,
+          217,
+          139,
+          35,
+          104,
+          78,
+          57,
+          21,
+          119,
+          47,
+          21,
+          26,
+          72,
+          52,
+          20
+        ],
+        "nodos": 29,
+        "profundidad": 4,
+        "umbral": [
+          55.607967376708984,
+          34.17508316040039,
+          20.41245746612549,
+          -2.0,
+          3.3908045291900635,
+          -2.0,
+          -2.0,
+          43.44965744018555,
+          83.04597854614258,
+          -2.0,
+          -2.0,
+          3.7749290466308594,
+          -2.0,
+          -2.0,
+          74.53703689575195,
+          67.49194717407227,
+          -0.16882849484682083,
+          -2.0,
+          -2.0,
+          10.52955675125122,
+          -2.0,
+          -2.0,
+          79.25724411010742,
+          72.5,
+          -2.0,
+          -2.0,
+          12.666666507720947,
+          -2.0,
+          -2.0
+        ],
+        "valor": [
+          59.83685915285715,
+          47.55306876923077,
+          32.04491866666666,
+          20.831221962962964,
+          37.09108218333333,
+          41.26777276190475,
+          34.84209494871795,
+          52.42385959566783,
+          47.803380036036025,
+          41.700798850000005,
+          49.14460667032968,
+          55.51345737349398,
+          52.23020962222221,
+          56.73449992561982,
+          73.14429873511908,
+          68.23079543778802,
+          65.64938358273379,
+          60.40344208571428,
+          67.41484466346157,
+          72.83100374358973,
+          71.11860238596492,
+          77.47895028571429,
+          82.10421651260503,
+          79.75371195744681,
+          77.77089390476192,
+          81.35521884615385,
+          83.63857365277778,
+          82.39164776923076,
+          86.88058095000001
+        ],
+        "variable": [
+          4,
+          4,
+          4,
+          -2,
+          1,
+          -2,
+          -2,
+          4,
+          0,
+          -2,
+          -2,
+          2,
+          -2,
+          -2,
+          4,
+          4,
+          7,
+          -2,
+          -2,
+          2,
+          -2,
+          -2,
+          4,
+          8,
+          -2,
+          -2,
+          2,
+          -2,
+          -2
+        ]
+      },
+      "columnas": [
+        "asis_obs_pct",
+        "asis_justificado_pct",
+        "asis_retraso_pct",
+        "sin_registro_pct",
+        "rm_obs_MAT",
+        "rm_obs_n_elegibles_MAT",
+        "eval_rendidas_obs_MAT",
+        "pendiente_MAT",
+        "ultimo_pct_MAT",
+        "tiempo_medio_resp_MAT",
+        "falta_pendiente_MAT"
+      ],
+      "estandarizar": false,
+      "parametros": {
+        "ccp_alpha": 0.0,
+        "criterion": "squared_error",
+        "max_depth": 4,
+        "max_features": null,
+        "max_leaf_nodes": null,
+        "min_impurity_decrease": 0.0,
+        "min_samples_leaf": 20,
+        "min_samples_split": 2,
+        "random_state": 20261219,
+        "splitter": "best"
+      }
+    },
+    "regresion_lineal": {
+      "ajuste": "OK",
+      "coeficientes": [
+        0.9961260423054409,
+        -1.007137796985246,
+        0.27835112428006537,
+        -0.05967124843195973,
+        15.164350345615086,
+        4.341808236670369,
+        -3.839183129923926,
+        0.271505203245908,
+        0.024352555322565306,
+        0.290311670008947,
+        0.5372551973086631
+      ],
+      "columnas": [
+        "asis_obs_pct",
+        "asis_justificado_pct",
+        "asis_retraso_pct",
+        "sin_registro_pct",
+        "rm_obs_MAT",
+        "rm_obs_n_elegibles_MAT",
+        "eval_rendidas_obs_MAT",
+        "pendiente_MAT",
+        "ultimo_pct_MAT",
+        "tiempo_medio_resp_MAT",
+        "falta_pendiente_MAT"
+      ],
+      "estandarizar": true,
+      "intercepto": 59.836859152857144,
+      "parametros": {
+        "fit_intercept": true
+      }
+    }
+  },
+  "caracteristicas": [
+    "asis_obs_pct",
+    "asis_justificado_pct",
+    "asis_retraso_pct",
+    "sin_registro_pct",
+    "rm_obs_MAT",
+    "rm_obs_n_elegibles_MAT",
+    "eval_rendidas_obs_MAT",
+    "pendiente_MAT",
+    "ultimo_pct_MAT",
+    "tiempo_medio_resp_MAT"
+  ],
+  "entorno": {
+    "numpy": "2.5.4",
+    "scikit_learn": "1.9.1"
+  },
+  "estado": "CANDIDATO_SELECCIONADO",
+  "experimento": "PRED-O2-01",
+  "fase": "P2",
+  "huellas_predicciones_validacion": {
+    "arbol_regresion": "3a42ae53b1b4d78b77c74e3373295f0e578d2703bdb7c196d915ed6efed34d55",
+    "media_entrenamiento": "90203176713e1fd7af4246d5384e50f5186031a2d8f21005079a679ec192898b",
+    "persistencia": "6d282b551e2c641c389f7ce4d06c4587a2c3b303b76ebe317183b7a494020e17",
+    "regresion_lineal": "7af0237b1bc5c8e5982fa5f444b048681072f1942a997e3f56dc9043de45f2d8"
+  },
+  "materia": "MAT",
+  "metricas_validacion": {
+    "estabilidad_por_programa": {
+      "1": {
+        "arbol_regresion": {
+          "mae": 8.76627234423298,
+          "n": 75,
+          "r2": 0.6478069530692904,
+          "rmse": 11.237336733343804
+        },
+        "media_entrenamiento": {
+          "mae": 15.91129071278095,
+          "n": 75,
+          "r2": -0.021220399124288747,
+          "rmse": 19.135188585173264
+        },
+        "persistencia": {
+          "mae": 9.404873946666665,
+          "n": 75,
+          "r2": 0.6267469592483637,
+          "rmse": 11.568436932252174
+        },
+        "regresion_lineal": {
+          "mae": 8.645680202813532,
+          "n": 75,
+          "r2": 0.6764396329600393,
+          "rmse": 10.77086706330898
+        }
+      },
+      "2": {
+        "arbol_regresion": {
+          "mae": 8.752447291947847,
+          "n": 75,
+          "r2": 0.6618816964049514,
+          "rmse": 11.327134688032938
+        },
+        "media_entrenamiento": {
+          "mae": 16.24611732017143,
+          "n": 75,
+          "r2": -0.004487359232815624,
+          "rmse": 19.52351281560006
+        },
+        "persistencia": {
+          "mae": 8.216129453333332,
+          "n": 75,
+          "r2": 0.6998661163544146,
+          "rmse": 10.671936633894985
+        },
+        "regresion_lineal": {
+          "mae": 7.923804562381346,
+          "n": 75,
+          "r2": 0.7392496961850757,
+          "rmse": 9.947137825988566
+        }
+      }
+    },
+    "primario": {
+      "arbol_regresion": {
+        "mae": 8.759359818090413,
+        "n": 150,
+        "r2": 0.6588596273427552,
+        "rmse": 11.282325050702028
+      },
+      "media_entrenamiento": {
+        "mae": 16.078704016476188,
+        "n": 150,
+        "r2": -0.0014153720994662944,
+        "rmse": 19.330325848922527
+      },
+      "persistencia": {
+        "mae": 8.810501699999998,
+        "n": 150,
+        "r2": 0.668055739227218,
+        "rmse": 11.129217505587846
+      },
+      "regresion_lineal": {
+        "mae": 8.28474238259744,
+        "n": 150,
+        "r2": 0.7119567121182148,
+        "rmse": 10.36718689483041
+      }
+    },
+    "secundario": {
+      "arbol_regresion": {
+        "mae": 8.759359818090413,
+        "n": 150,
+        "r2": 0.6588596273427552,
+        "rmse": 11.282325050702028
+      },
+      "media_entrenamiento": {
+        "mae": 16.078704016476188,
+        "n": 150,
+        "r2": -0.0014153720994662944,
+        "rmse": 19.330325848922527
+      },
+      "regresion_lineal": {
+        "mae": 8.28474238259744,
+        "n": 150,
+        "r2": 0.7119567121182148,
+        "rmse": 10.36718689483041
+      }
+    }
+  },
+  "n_entrenamiento_evaluable": 700,
+  "naturaleza": "SIMULADO; INTELECTA-SINT-1000 v2 BASE EXPLORADA; sin filas individuales",
+  "objetivo": "O2_MAT",
+  "referencias": {
+    "media_entrenamiento": {
+      "n": 700,
+      "valor": 59.836859152857144
+    },
+    "persistencia": {
+      "acotacion": false,
+      "columna": "rm_obs_MAT",
+      "imputacion": false
+    }
+  },
+  "regla_reproduccion": "PRED-O2-01/reproduccion/1.0: para cada materia y método, las predicciones de validación calculadas en memoria con los objetos ajustados (bruta, acotada y máscara de validez) se comparan con las recalculadas desde el JSON serializado y vuelto a leer, primero desde los bytes en memoria y después desde el archivo escrito, sin reentrenar. Criterio: igualdad exacta elemento a elemento (numpy.array_equal con NaN iguales), sin tolerancia numérica. Lineal: X_estandarizada @ coeficientes + intercepto. Árbol: recorrido de nodos con X convertida a float32 y umbral float64 (convención de scikit-learn). Persistencia: rm_obs_M sin imputar. Media: valor serializado. Cualquier diferencia: STOP sin publicar.",
+  "seleccion": {
+    "admisibles": [
+      "regresion_lineal"
+    ],
+    "b_estrella": "persistencia",
+    "categoria": null,
+    "criterios": {
+      "arbol_regresion": {
+        "admisible": false,
+        "cumple_mejora_5": false,
+        "mejora_relativa_pct": 0.58046503650961,
+        "rmse_no_superior": false,
+        "sin_fallos": true
+      },
+      "regresion_lineal": {
+        "admisible": true,
+        "cumple_mejora_5": true,
+        "mejora_relativa_pct": 5.9674163322907985,
+        "rmse_no_superior": true,
+        "sin_fallos": true
+      }
+    },
+    "fallos": {
+      "arbol_regresion": 0,
+      "regresion_lineal": 0
+    },
+    "n_validacion_comparable": 150,
+    "regla": "solo en validación: B* por MAE (empate RMSE, simplicidad); candidato admisible con mejora >= 5 y RMSE <= RMSE_B*; seleccionado por MAE (empate RMSE, simplicidad)",
+    "seleccionado": "regresion_lineal"
+  },
+  "transformaciones": {
+    "columnas": [
+      "asis_obs_pct",
+      "asis_justificado_pct",
+      "asis_retraso_pct",
+      "sin_registro_pct",
+      "rm_obs_MAT",
+      "rm_obs_n_elegibles_MAT",
+      "eval_rendidas_obs_MAT",
+      "pendiente_MAT",
+      "ultimo_pct_MAT",
+      "tiempo_medio_resp_MAT"
+    ],
+    "constantes": [],
+    "desviaciones": {
+      "asis_justificado_pct": 4.34915237617283,
+      "asis_obs_pct": 7.984936687128738,
+      "asis_retraso_pct": 5.164346982425699,
+      "eval_rendidas_obs_MAT": 0.7906545983408628,
+      "falta_pendiente_MAT": 0.06532493351527817,
+      "pendiente_MAT": 4.399511548087843,
+      "rm_obs_MAT": 18.58232566853271,
+      "rm_obs_n_elegibles_MAT": 7.895548216093235,
+      "sin_registro_pct": 4.028931720762585,
+      "tiempo_medio_resp_MAT": 6.221617376809735,
+      "ultimo_pct_MAT": 23.629118912341433
+    },
+    "eliminadas_faltantes": [],
+    "finales": [
+      "asis_obs_pct",
+      "asis_justificado_pct",
+      "asis_retraso_pct",
+      "sin_registro_pct",
+      "rm_obs_MAT",
+      "rm_obs_n_elegibles_MAT",
+      "eval_rendidas_obs_MAT",
+      "pendiente_MAT",
+      "ultimo_pct_MAT",
+      "tiempo_medio_resp_MAT",
+      "falta_pendiente_MAT"
+    ],
+    "indicadores": [
+      "pendiente_MAT"
+    ],
+    "indicadores_duplicados": [],
+    "medianas": {
+      "asis_justificado_pct": 3.448276,
+      "asis_obs_pct": 92.857143,
+      "asis_retraso_pct": 7.142857,
+      "eval_rendidas_obs_MAT": 6.0,
+      "pendiente_MAT": 1.377119,
+      "rm_obs_MAT": 54.62963,
+      "rm_obs_n_elegibles_MAT": 60.0,
+      "sin_registro_pct": 3.333333,
+      "tiempo_medio_resp_MAT": 84.775,
+      "ultimo_pct_MAT": 62.5
+    },
+    "medias": {
+      "asis_justificado_pct": 3.939102758571429,
+      "asis_obs_pct": 90.59568023571428,
+      "asis_retraso_pct": 8.381444287142857,
+      "eval_rendidas_obs_MAT": 5.397142857142857,
+      "falta_pendiente_MAT": 0.004285714285714286,
+      "pendiente_MAT": 1.2419786042857142,
+      "rm_obs_MAT": 54.78364843714285,
+      "rm_obs_n_elegibles_MAT": 53.90571428571429,
+      "sin_registro_pct": 5.0761904499999995,
+      "tiempo_medio_resp_MAT": 85.08477107285714,
+      "ultimo_pct_MAT": 58.14515306142857
+    }
+  },
+  "version_modelado": "PRED-O2-01/modelado/1.0"
+}

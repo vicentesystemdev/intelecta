@@ -1,0 +1,115 @@
+{
+  "naturaleza": "Vectores ficticios nuevos escritos a mano; no proceden de ninguna fila de investigación",
+  "numpy": "2.5.3",
+  "tolerancia_portabilidad_puntos": 1e-10,
+  "cases": [
+    {
+      "materia": "MAT",
+      "caso": "base",
+      "features": {
+        "asis_obs_pct": 90,
+        "asis_justificado_pct": 5,
+        "asis_retraso_pct": 10,
+        "sin_registro_pct": 10,
+        "rm_obs_MAT": 60,
+        "rm_obs_n_elegibles_MAT": 48,
+        "eval_rendidas_obs_MAT": 4,
+        "pendiente_MAT": 1.5,
+        "ultimo_pct_MAT": 65,
+        "tiempo_medio_resp_MAT": 90
+      },
+      "bruta": 67.54167594016457,
+      "acotada": 67.54167594016457
+    },
+    {
+      "materia": "MAT",
+      "caso": "nulos",
+      "features": {
+        "asis_obs_pct": null,
+        "asis_justificado_pct": null,
+        "asis_retraso_pct": null,
+        "sin_registro_pct": 10,
+        "rm_obs_MAT": null,
+        "rm_obs_n_elegibles_MAT": 48,
+        "eval_rendidas_obs_MAT": 4,
+        "pendiente_MAT": null,
+        "ultimo_pct_MAT": null,
+        "tiempo_medio_resp_MAT": null
+      },
+      "bruta": 71.69126755030616,
+      "acotada": 71.69126755030616
+    },
+    {
+      "materia": "MAT",
+      "caso": "ceros",
+      "features": {
+        "asis_obs_pct": 0,
+        "asis_justificado_pct": 0,
+        "asis_retraso_pct": 0,
+        "sin_registro_pct": 0,
+        "rm_obs_MAT": 0,
+        "rm_obs_n_elegibles_MAT": 0,
+        "eval_rendidas_obs_MAT": 0,
+        "pendiente_MAT": 0,
+        "ultimo_pct_MAT": 0,
+        "tiempo_medio_resp_MAT": 0
+      },
+      "bruta": -3.2144840302152247,
+      "acotada": 0
+    },
+    {
+      "materia": "FIS",
+      "caso": "base",
+      "features": {
+        "asis_obs_pct": 90,
+        "asis_justificado_pct": 5,
+        "asis_retraso_pct": 10,
+        "sin_registro_pct": 10,
+        "rm_obs_FIS": 60,
+        "rm_obs_n_elegibles_FIS": 48,
+        "eval_rendidas_obs_FIS": 4,
+        "pendiente_FIS": 1.5,
+        "ultimo_pct_FIS": 65,
+        "tiempo_medio_resp_FIS": 90
+      },
+      "bruta": 65.12983734400781,
+      "acotada": 65.12983734400781
+    },
+    {
+      "materia": "FIS",
+      "caso": "nulos",
+      "features": {
+        "asis_obs_pct": null,
+        "asis_justificado_pct": null,
+        "asis_retraso_pct": null,
+        "sin_registro_pct": 10,
+        "rm_obs_FIS": null,
+        "rm_obs_n_elegibles_FIS": 48,
+        "eval_rendidas_obs_FIS": 4,
+        "pendiente_FIS": null,
+        "ultimo_pct_FIS": null,
+        "tiempo_medio_resp_FIS": null
+      },
+      "bruta": 71.50079112861326,
+      "acotada": 71.50079112861326
+    },
+    {
+      "materia": "FIS",
+      "caso": "ceros",
+      "features": {
+        "asis_obs_pct": 0,
+        "asis_justificado_pct": 0,
+        "asis_retraso_pct": 0,
+        "sin_registro_pct": 0,
+        "rm_obs_FIS": 0,
+        "rm_obs_n_elegibles_FIS": 0,
+        "eval_rendidas_obs_FIS": 0,
+        "pendiente_FIS": 0,
+        "ultimo_pct_FIS": 0,
+        "tiempo_medio_resp_FIS": 0
+      },
+      "bruta": 14.198135843983437,
+      "acotada": 14.198135843983437
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "experimento": "PRED-O2-01",
+  "naturaleza": "SIMULADO; INTELECTA-SINT-1000 v2, cohorte BASE EXPLORADA, semilla de generación 20261218",
+  "version_parametros": "1.0-P1",
+  "fuente_protocolo": {
+    "documento": "DOCUMENTACION/PRED-O2-01/PROTOCOLO_P0_v1.0.md",
+    "blob": "1ee7707f6bfb7881d99fa41569ab863865c42663",
+    "p0_aceptada_commit": "b51b7de5b8645eaa1d1d86e4b3085b71931f40aa"
+  },
+  "objetivo": {
+    "id": "O2",
+    "columnas_etiqueta": ["O2_MAT", "O2_FIS", "O2_QMC", "O2_PAA"],
+    "formula": "100*SUM(puntaje_obtenido_resp)/SUM(puntaje_maximo_resp) sobre respuestas ELEGIBLES de la materia en semanas 7-12 con disponible_en < cierre_etiquetas",
+    "desconocido": "nulo; nunca imputado",
+    "escala": [0, 100],
+    "otros_objetivos": "O1, O3, O3C y O4 no se usan"
+  },
+  "temporalidad": {
+    "corte_id": "C6",
+    "corte_utc": "2027-04-12T04:00:00Z",
+    "ventana_futura_local": ["2027-04-12T00:00:00-04:00", "2027-05-24T00:00:00-04:00"],
+    "cierre_etiquetas_utc": "2027-06-07T04:00:00Z",
+    "regla": "evento < C6 y disponible_en < C6, también en dependencias"
+  },
+  "materias": ["MAT", "FIS", "QMC", "PAA"],
+  "caracteristicas": {
+    "archivo": "sint2_caracteristicas_corte6.csv",
+    "orden": [
+      {"plantilla": "asis_obs_pct", "car": "CAR-01", "nivel": "persona", "tipo": "real", "dominio": [0, 100], "puede_ser_nula": true},
+      {"plantilla": "asis_justificado_pct", "car": "CAR-03", "nivel": "persona", "tipo": "real", "dominio": [0, 100], "puede_ser_nula": true},
+      {"plantilla": "asis_retraso_pct", "car": "CAR-03", "nivel": "persona", "tipo": "real", "dominio": [0, 100], "puede_ser_nula": true},
+      {"plantilla": "sin_registro_pct", "car": "CAR-04", "nivel": "persona", "tipo": "real", "dominio": [0, 100], "puede_ser_nula": false},
+      {"plantilla": "rm_obs_{M}", "car": "CAR-06", "nivel": "materia", "tipo": "real", "dominio": [0, 100], "puede_ser_nula": true},
+      {"plantilla": "rm_obs_n_elegibles_{M}", "car": "CAR-07", "nivel": "materia", "tipo": "entero", "dominio": [0, null], "puede_ser_nula": false},
+      {"plantilla": "eval_rendidas_obs_{M}", "car": "CAR-10", "nivel": "materia", "tipo": "entero", "dominio": [0, 6], "puede_ser_nula": false},
+      {"plantilla": "pendiente_{M}", "car": "CAR-11", "nivel": "materia", "tipo": "real", "dominio": [-100, 100], "puede_ser_nula": true},
+      {"plantilla": "ultimo_pct_{M}", "car": "CAR-12", "nivel": "materia", "tipo": "real", "dominio": [0, 100], "puede_ser_nula": true},
+      {"plantilla": "tiempo_medio_resp_{M}", "car": "CAR-13", "nivel": "materia", "tipo": "real", "dominio": [0, null], "puede_ser_nula": true}
+    ],
+    "excluidas": ["asis_estado", "asis_presencia_pct", "asis_ausente_pct", "sesiones_programadas_n", "registros_asistencia_n", "rm_obs_estado_{M}", "oport_sin_eval_verificable_obs_{M}", "eval_en_progreso_obs", "eval_contexto_desconocido_obs", "rg_ctx_obs", "rg_sistema_corte", "columnas de otras materias", "id_post como predictor"],
+    "dominio_fuera": "STOP; sin corregir, recortar ni imputar"
+  },
+  "predictores_prohibidos": ["id_post", "codigo_post", "id_insc", "id_sim", "id_eval_apl", "id_resp_eval", "id_preg", "codigo_eval_apl", "id_prog", "codigo_prog", "estrato", "id_grupo", "codigo_grupo", "turno_grupo", "anomalias_inyectadas.*", "vg_*", "O* y sus conteos", "rendimientos_postulante_replica.*", "Q_RM", "valores posteriores a C6"],
+  "transformaciones": {
+    "ajuste": "solo filas de entrenamiento de la materia con O2 conocido",
+    "orden": ["eliminar_integramente_faltantes", "indicadores_falta", "imputar_mediana", "eliminar_constantes", "estandarizar_solo_lineal"],
+    "indicador_prefijo": "falta_",
+    "indicadores_duplicados": "conservar el primero en el orden de caracteristicas",
+    "estandarizacion_ddof": 0,
+    "acotacion_predicciones": [0, 100],
+    "acotacion_aplica_a": ["regresion_lineal", "arbol_regresion"],
+    "prediccion_no_finita": "fallo de predicción; modelo no seleccionable en la materia"
+  },
+  "particion": {
+    "unidad": "persona",
+    "universo": "todas las id_post de sint2_caracteristicas_corte6.csv",
+    "proporciones_nominales": {"entrenamiento": 70, "validacion": 15, "prueba": 15},
+    "nominal_1000": {"entrenamiento": 700, "validacion": 150, "prueba": 150},
+    "estratos_orden": ["1", "2", "PROGRAMA_NO_DETERMINABLE"],
+    "orden_intra_estrato": "id_post ascendente",
+    "semilla": 20261219,
+    "generador": "numpy.random.Generator(numpy.random.PCG64(numpy.random.SeedSequence(20261219)))",
+    "permutacion": "una permutation(n_s) por estrato no vacío en el orden de estratos; estrato vacío no consume",
+    "redondeo": {"n_prueba": "(15*n_s+50)//100", "n_validacion": "(15*n_s+50)//100", "n_entrenamiento": "n_s-n_prueba-n_validacion"},
+    "asignacion": "primeros n_prueba a prueba, siguientes n_validacion a validacion, resto a entrenamiento",
+    "max_no_determinables": 50,
+    "fusionar_estratos": false,
+    "usa_etiquetas": false
+  },
+  "atribucion_programa": {
+    "principal": "id_prog de simulacros de evaluaciones de la persona en vista_al_corte(C6) con simulacro_verificable (F1)",
+    "respaldo": "solo si no hay evaluación verificable: inscripciones con disponible_en < C6, id_grupo informado, grupo existente con id_prog igual al de la inscripción y programa existente",
+    "contradiccion": "STOP",
+    "sin_atribucion": "PROGRAMA_NO_DETERMINABLE",
+    "prohibido": ["ultima inscripcion", "registros posteriores a C6", "etiquetas", "verdad generadora", "anomalias inyectadas"]
+  },
+  "modelos": {
+    "referencias": {
+      "persistencia": {"prediccion": "rm_obs_{M} sin imputar", "no_disponible_si": "rm_obs_{M} nulo"},
+      "media_entrenamiento": {"prediccion": "media de O2_{M} conocido en entrenamiento"}
+    },
+    "candidatos": {
+      "regresion_lineal": {"clase": "sklearn.linear_model.LinearRegression", "parametros": {"fit_intercept": true}},
+      "arbol_regresion": {"clase": "sklearn.tree.DecisionTreeRegressor", "parametros": {"criterion": "squared_error", "splitter": "best", "max_depth": 4, "min_samples_leaf": 20, "min_samples_split": 2, "max_features": null, "max_leaf_nodes": null, "min_impurity_decrease": 0.0, "ccp_alpha": 0.0, "random_state": 20261219}}
+    },
+    "random_state_arbol": "entero literal; independiente del generador de partición",
+    "busqueda_hiperparametros": false,
+    "orden_simplicidad": ["persistencia", "media_entrenamiento", "regresion_lineal", "arbol_regresion"],
+    "serializacion": "JSON legible con SHA-256; sin pickle"
+  },
+  "comparacion": {
+    "universo_primario": "O2 conocido, persistencia disponible y predicción válida de los cuatro métodos",
+    "universo_secundario": "O2 conocido y predicción válida de ambos candidatos frente a media de entrenamiento; descriptivo",
+    "seleccion": "solo en validación: B* por MAE (empate RMSE, simplicidad); candidato admisible con mejora >= 5 y RMSE <= RMSE_B*; seleccionado por MAE (empate RMSE, simplicidad)"
+  },
+  "metricas": {
+    "principal": "MAE",
+    "complementarias": ["RMSE", "R2"],
+    "mejora_relativa": "100*(MAE_base-MAE_modelo)/MAE_base; indefinida si MAE_base = 0",
+    "umbral_mejora_pct": 5,
+    "rmse_no_empeora": true,
+    "r2_indefinido_si_sst_cero": true,
+    "decimales_informe": 6,
+    "minimos": {"entrenamiento_evaluable": 400, "validacion_comparable": 100, "prueba_comparable": 100},
+    "subgrupo_minimo_estabilidad": 30
+  },
+  "inferencia": {
+    "diferencia": "d_i = 0.95*|y_i - yhat_base_i| - |y_i - yhat_modelo_i|",
+    "ic": "media(d) +/- t*(n-1) * s_d/sqrt(n), s_d ddof=1",
+    "nivel_nominal": 0.95,
+    "nivel_ajustado_bonferroni": 0.9875,
+    "comparaciones_primarias": 4,
+    "independencia_entre_personas": "NO_SUSTENTADA_POR_DISENO",
+    "regla_independencia": "inferencia INCONCLUSA salvo resolución escrita de Investigación 03 antes de cerrar P2",
+    "metodos_alternativos": false
+  },
+  "dictamen": {
+    "previas": ["INVALIDO_STOP", "INSUFICIENCIA_ENTRENAMIENTO_O_VALIDACION", "SIN_COMPARADOR_UTIL", "NINGUN_CANDIDATO_SUPERA_CRITERIO_EN_VALIDACION", "INSUFICIENCIA_DE_PRUEBA"],
+    "descriptivo": ["D-OK", "D-MEJORA", "D-RMSE"],
+    "inferencial": ["I-VALIDO", "I-INCONCLUSO"],
+    "finales": ["SUPERIORIDAD_EXPERIMENTAL_SUSTENTADA", "INCERTIDUMBRE_INSUFICIENTE", "EVIDENCIA_INFERENCIAL_DE_NO_ALCANZAR_5", "MEJORA_PUNTUAL_INFERIOR_AL_5", "RMSE_DESFAVORABLE", "INFERENCIA_INCONCLUSA"]
+  },
+  "entorno": {
+    "python": "3.13.0",
+    "requirements_lock_sha256": "d2657a418178f7659efa63d0974190f7d7081635accc71638c3a45b04a6b1f8b"
+  },
+  "datos": {
+    "manifiesto": "DATASETS/INTELECTA-SINT-1000-v2/MANIFIESTO_INTELECTA-SINT-1000-v2.json",
+    "manifiesto_sha256": "737a4132dd5a6e22ac7dc202cf902ca2fd1d398bb6ff0c221ae1d5f86227d4b3",
+    "manifiesto_blob": "dbccec4c5554c98f60aed1e788b41d22727516c6"
+  }
+}
