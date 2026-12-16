@@ -15,6 +15,6 @@ try{
     $actual=Get-CimInstance Win32_Process -Filter ('ProcessId='+$listener[0].OwningProcess)
     if($actual.ProcessId -ne $process.Id -and $actual.ParentProcessId -ne $process.Id){throw 'Proceso CAT no pertenece al arranque propio.'}
     if($actual.CommandLine -notlike '*uvicorn*asgi:app*' -or $actual.CommandLine -notlike '*INTELECTA_BETA03*services*cat*'){throw 'Identidad de proceso CAT ambigua.'}
-    $actual|Select-Object ProcessId,ParentProcessId,ExecutablePath,CreationDate|ConvertTo-Json|Set-Content "$betaRoot\storage\app\private\cat-process.json"
+    $actual|Select-Object ProcessId,ParentProcessId,ExecutablePath,CreationDate,@{Name='CreationUtcTicks';Expression={$_.CreationDate.ToUniversalTime().Ticks.ToString()}}|ConvertTo-Json|Set-Content "$betaRoot\storage\app\private\cat-process.json"
     Write-Output 'CAT experimental iniciado en 127.0.0.1:8010.'
 }finally{Remove-Item Env:INTELECTA_CAT_TOKEN -ErrorAction SilentlyContinue}

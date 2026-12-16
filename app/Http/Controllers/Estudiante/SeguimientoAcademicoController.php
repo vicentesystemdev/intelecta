@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Estudiante;
 
 use App\Domains\Academico\Services\AcademicoService;
+use App\Domains\Resultados\Repositories\ResultadoAcademicoRepository;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -17,6 +18,7 @@ class SeguimientoAcademicoController extends Controller
         return Inertia::render('Estudiante/MiFicha', [
             'postulanteVinculado' => true,
             ...$service->ficha($postulante),
+            'resultadosContextualizados' => app(ResultadoAcademicoRepository::class)->contextualizados($postulante->id_post),
         ]);
     }
 

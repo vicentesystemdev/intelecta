@@ -31,6 +31,7 @@ const Detail = ({ label, value }) => (
 
 export default function MiFicha({
     postulanteVinculado = false,
+    resultadosContextualizados = null,
     postulante,
     inscripcion,
     rendimiento,
@@ -50,6 +51,7 @@ export default function MiFicha({
                 <Head title="Mi Ficha Académica" />
                 <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
                     <StudentTrackingNav />
+
                     <div className="rounded-2xl border border-brand-warning/25 bg-brand-warning/10 p-6">
                         <h1 className="font-black text-text-main">Ficha académica no vinculada</h1>
                         <p className="mt-2 text-sm leading-6 text-text-muted">
@@ -76,6 +78,11 @@ export default function MiFicha({
             <Head title="Mi Ficha Académica" />
             <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
                 <StudentTrackingNav />
+            {resultadosContextualizados?.grupos?.length > 0 && <section className="mx-auto my-5 max-w-7xl rounded-xl border bg-brand-card p-5">
+                <h2 className="text-lg font-bold">Resultados finalizados con contexto verificable</h2>
+                <p className="mb-3 text-sm">Las referencias históricas se conservan separadas. Los borradores no forman parte del rendimiento.</p>
+                {resultadosContextualizados.grupos.map((g,i)=><div key={i} className="mb-3 rounded border p-3"><strong>Programa {g.id_prog} · grupo {g.id_grupo ?? 'Sin grupo'}</strong><p>{g.evaluaciones} evaluaciones · promedio de evaluaciones {g.promedio}% · puntos {g.puntaje_obtenido}/{g.puntaje_maximo}</p>{g.taxonomia.map((t,n)=><p className="text-sm" key={n}>Materia {t.id_mat_asignada} · tema {t.id_tem_asignado}: {t.obtenido}/{t.maximo} · {t.porcentaje===null?'Sin evidencia':t.porcentaje+'%'}</p>)}</div>)}
+            </section>}
 
                 <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-brand-primary via-brand-primary to-brand-secondary p-7 text-white shadow-xl sm:p-9">
                     <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-accent">
@@ -88,7 +95,7 @@ export default function MiFicha({
                 </section>
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <MetricTile label="Promedio general" value={score(rendimiento?.promedio_general_rend)} note="Resultados registrados" icon={Award} tone="accent" />
+                    <MetricTile label="Referencia histórica" value={score(rendimiento?.promedio_general_rend)} note="Resultados registrados" icon={Award} tone="accent" />
                     <MetricTile label="Asistencia" value={`${score(asistencia?.porcentaje ?? rendimiento?.asistencia_porcentaje_rend)}%`} note="Participación académica" icon={CalendarCheck2} tone="success" />
                     <MetricTile label="Posición" value={posicion ? `#${posicion}` : '—'} note="Dentro de tu programa" icon={BookOpenCheck} tone="primary" />
                     <MetricTile label="Percentil" value={percentil ?? '—'} note="Ubicación relativa referencial" icon={GraduationCap} tone="info" />
@@ -169,7 +176,7 @@ export default function MiFicha({
                             Seguimiento institucional
                         </h2>
                         <div className="mt-4">
-                            <InstitutionalStatus status={rendimiento?.nivel_riesgo_rend || 'Seguimiento regular'} />
+                            <InstitutionalStatus status={rendimiento?.nivel_riesgo_rend || 'Sin clasificación histórica'} />
                         </div>
                         <p className="mt-4 text-sm leading-6 text-text-muted">
                             {rendimiento?.observacion_rend || 'Información pendiente de consolidación académica.'}

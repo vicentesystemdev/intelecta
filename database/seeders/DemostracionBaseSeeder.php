@@ -76,24 +76,32 @@ class DemostracionBaseSeeder extends Seeder
         $password = User::role('Estudiante')->firstOrFail()->getRawOriginal('password');
         for ($n = 1; $n <= $hasta; $n++) {
             $code = 'DEMO-'.str_pad((string) $n, 4, '0', STR_PAD_LEFT);
-            if (Postulante::where('observaciones_post', $code)->exists()) {
+            $existing = Postulante::where('observaciones_post', $code)->first();
+            if ($existing) {
+                $i = InscripcionAcademica::where('id_post', $existing->id_post)->get();
+                if (! $existing->user_id || $i->count() !== 1 || MatriculaAcademica::where('id_insc', $i->sole()->id_insc)->count() !== 1) {
+                    throw new \RuntimeException('Fixture existente incompleta: conservar y conciliar.');
+                }
+
                 continue;
             } // Append exclusivamente; no altera existentes.
-            $group = $groups[($n - 1) % 4];
-            $email = 'postulante'.str_pad((string) $n, 4, '0', STR_PAD_LEFT).'@demo.intelecta.test';
-            $email = match ($n) {
-                1 => RolesAndUsersSeeder::STUDENT_EMAIL,2 => 'diego.mamani@postulante.avalancha.edu.bo',3 => 'mariana.quispe@postulante.avalancha.edu.bo',default => $email
-            };
-            $user = $n <= 3 ? User::where('email', $email)->firstOrFail() : null;
-            if ($n > 3 && User::where('email', $email)->exists()) {
-                throw new \RuntimeException('Cuenta sin postulante esperado; conciliación manual.');
-            }
-            $user ??= User::forceCreate(['name' => 'Persona ficticia '.$n, 'email' => $email, 'password' => $password, 'email_verified_at' => now(), 'estado_cuenta' => EstadoCuenta::ACTIVA]);
-            $user->assignRole('Estudiante');
-            $post = Postulante::forceCreate(['observaciones_post' => $code, 'nombres_post' => 'Persona ficticia', 'apellidos_post' => (string) $n, 'email_post' => $email, 'gestion_post' => 2026, 'estado_post' => 'activo', 'user_id' => $user->id]);
-            $i = InscripcionAcademica::create(['id_post' => $post->id_post, 'id_prog' => $group->id_prog, 'id_grupo' => $group->id_grupo, 'fecha_inscripcion' => today()->subWeeks(6), 'estado_inscripcion' => 'activo']);
-            $m = MatriculaAcademica::create(['id_insc' => $i->id_insc, 'id_post' => $post->id_post, 'id_prog' => $group->id_prog, 'id_grupo' => $group->id_grupo, 'fecha_matricula_mat' => today()->subWeeks(6), 'monto_matricula_mat' => 100, 'estado_matricula_mat' => 'activa']);
-            app(HabilitacionAcademicaRepository::class)->syncForMatricula($m);
+            DB::transaction(function () use ($n, $code, $groups, $password) {
+                $group = $groups[($n - 1) % 4];
+                $email = 'postulante'.str_pad((string) $n, 4, '0', STR_PAD_LEFT).'@demo.intelecta.test';
+                $email = match ($n) {
+                    1 => RolesAndUsersSeeder::STUDENT_EMAIL,2 => 'diego.mamani@postulante.avalancha.edu.bo',3 => 'mariana.quispe@postulante.avalancha.edu.bo',default => $email
+                };
+                $user = $n <= 3 ? User::where('email', $email)->firstOrFail() : null;
+                if ($n > 3 && User::where('email', $email)->exists()) {
+                    throw new \RuntimeException('Cuenta sin postulante esperado; conciliación manual.');
+                }
+                $user ??= User::forceCreate(['name' => 'Persona ficticia '.$n, 'email' => $email, 'password' => $password, 'email_verified_at' => now(), 'estado_cuenta' => EstadoCuenta::ACTIVA]);
+                $user->assignRole('Estudiante');
+                $post = Postulante::forceCreate(['observaciones_post' => $code, 'nombres_post' => 'Persona ficticia', 'apellidos_post' => (string) $n, 'email_post' => $email, 'gestion_post' => 2026, 'estado_post' => 'activo', 'user_id' => $user->id]);
+                $i = InscripcionAcademica::create(['id_post' => $post->id_post, 'id_prog' => $group->id_prog, 'id_grupo' => $group->id_grupo, 'fecha_inscripcion' => today()->subWeeks(6), 'estado_inscripcion' => 'activo']);
+                $m = MatriculaAcademica::create(['id_insc' => $i->id_insc, 'id_post' => $post->id_post, 'id_prog' => $group->id_prog, 'id_grupo' => $group->id_grupo, 'fecha_matricula_mat' => today()->subWeeks(6), 'monto_matricula_mat' => 100, 'estado_matricula_mat' => 'activa']);
+                app(HabilitacionAcademicaRepository::class)->syncForMatricula($m);
+            });
         }
     }
 }
