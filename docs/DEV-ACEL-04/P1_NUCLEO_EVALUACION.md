@@ -22,7 +22,7 @@ La precisión timestamp(0) del sello podía redondearse antes de una activación
 
 El banco rechaza alternativas duplicadas y taxonomía incompleta; informa coincidencias de enunciado para revisión sin borrados automáticos. Huella de contenido por instrumento convencional. Clasificación MAT opcional, con autor, fecha, procedencia y significado; una entrada por versión de alternativa, sin modificar claves ni parámetros. Su ausencia se conserva como no clasificada.
 
-SQLite focal: 29 pruebas, 86 aserciones PASS. Evidencia PG nueva: `DEV-ACEL04-20261216/P1-*/corte.json`. Incorporación y validación HTTP acreditadas a continuación.
+SQLite focal: suite conservada p1-sqlite.xml con 28 pruebas / 79 aserciones PASS; base y calendario comprobados por separado, versión final 2 pruebas / 9 aserciones PASS. Evidencia PG nueva: `DEV-ACEL04-20261216/P1-*/corte.json`. Incorporación y validación HTTP acreditadas a continuación.
 
 Validación autenticada P1 conforme en BETA-04: banco real de los seeders reutilizados = 100 preguntas (no 125 de la base anterior), 50 temas y cuatro instrumentos. Se preservaron fallos del harness: expectativa incorrecta de 125 y ponderación de plantilla que debía sumar 100; luego un lector HTTP usaba body en lugar de text. Se continuaron los intentos nuevos 1/2 de la base nueva, sin recrearlos ni cambiar reloj/plazos. Se observó guardado, ACK, recarga, vencimiento natural al acceso, cierre e historial únicos, contexto FIJADA. Resultado 50/100 con una omitida; 0/100 sin respuestas. Criterio MAT visible y permisos administrativos/estudiantiles comprobados. No se vuelve a certificar el temporizador DOM histórico: se reutiliza DEV-01 y se acredita el cierre autoritativo FIJADA por HTTP.
 
