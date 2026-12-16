@@ -13,11 +13,13 @@ final readonly class AsistenciaAcademicaData
         public string $sesion,
         public string $estado,
         public ?string $observacion,
+        public ?int $sesionId = null,
     ) {}
 
     public static function fromArray(array $data): self
     {
         return new self(
+            sesionId: filled($data['id_sesion'] ?? null) ? (int) $data['id_sesion'] : null,
             programaId: filled($data['id_prog'] ?? null) ? (int) $data['id_prog'] : null,
             grupoId: (int) $data['id_grupo'],
             postulanteId: (int) $data['id_post'],
@@ -39,6 +41,7 @@ final readonly class AsistenciaAcademicaData
     public function withContext(int $programaId, ?int $tutorId): self
     {
         return new self(
+            sesionId: $this->sesionId,
             programaId: $programaId,
             grupoId: $this->grupoId,
             postulanteId: $this->postulanteId,
@@ -53,6 +56,7 @@ final readonly class AsistenciaAcademicaData
     public function withDate(string $fecha): self
     {
         return new self(
+            sesionId: $this->sesionId,
             programaId: $this->programaId,
             grupoId: $this->grupoId,
             postulanteId: $this->postulanteId,
@@ -67,6 +71,7 @@ final readonly class AsistenciaAcademicaData
     public function toArray(): array
     {
         return [
+            'id_sesion' => $this->sesionId,
             'id_prog' => $this->programaId,
             'id_grupo' => $this->grupoId,
             'id_post' => $this->postulanteId,

@@ -1,0 +1,37 @@
+{
+  "files": [
+    {
+      "blob": "fb9391fd84d7b7bec5c36ff259857eff50596ee2",
+      "sha256": "10F2C868B3F62CC1B912E0D9D02B1A244B5430B0A2EA79F67294265F24E0BAD1",
+      "path": "backend/core/estimador.py"
+    },
+    {
+      "blob": "b6ad655b8f112a562566a7515bbb1d81155f62ba",
+      "sha256": "ABF82B41EB018125385219597FCF5DB115C7A28B0E04A7710910510E77E2D786",
+      "path": "backend/core/irt.py"
+    },
+    {
+      "blob": "e64f674a897ac8fc325d3b122775508bfabcfda5",
+      "sha256": "F64D745A6B0242B42C5C9279A61B3A202A2D9515B4BAF6677AD1677411FDA1BB",
+      "path": "backend/core/selector_cat.py"
+    },
+    {
+      "blob": "bfabe1bf03e566f2339c0668233c6e51dc37736b",
+      "sha256": "6F6AD3CDDBEC697BB1A309EE15156B48A3201D2A64A23BDFC329F380C7FE30AB",
+      "path": "backend/integracion.py"
+    },
+    {
+      "blob": "60fc3aefe85f53fcd02f8d6c97adb8589942b2ca",
+      "sha256": "68E4B8FB93C1692DC9615549E7188BC2162279BCBCF30CAC24F3FCA590307369",
+      "path": "backend/integracion_banco.py"
+    },
+    {
+      "blob": "a50b9020b9de97dd446ed9b2a0ef51950824a2ae",
+      "sha256": "48ADAE0D1F77B2A97A629D82F835EB03F5CB3C66C18396F0B969F02AA65EC996",
+      "path": "data/bancos/laravel_mat_demo_v1.json"
+    }
+  ],
+  "repository": "vicentesystemdev/INTELECTA_LAB",
+  "commit": "f72d56e398e7a611e194100a229a0bca83b88fb0",
+  "softwareIntegration": "0e90bb6e0b62362db5f54c0a0674a75ae7b594e3"
+}

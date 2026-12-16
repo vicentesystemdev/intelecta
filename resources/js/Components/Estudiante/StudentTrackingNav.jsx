@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { BookOpenCheck, FileChartColumn, Trophy } from 'lucide-react';
 
 const items = [
+    { label: 'Matemática CAT experimental', description: 'Parámetros simulados · sin efecto en notas', icon: BookOpenCheck, route: 'estudiante.cat.index' },
     {
         label: 'Mis Evaluaciones',
         description: 'Instrumentos y resultados',

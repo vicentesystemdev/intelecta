@@ -5,6 +5,7 @@ namespace App\Domains\Academico\Services;
 use App\Domains\Academico\DTOs\AsistenciaAcademicaData;
 use App\Domains\Academico\Models\AsistenciaAcademica;
 use App\Domains\Academico\Models\GrupoAcademico;
+use App\Domains\Academico\Models\SesionAcademica;
 use App\Domains\Academico\Repositories\AsistenciaAcademicaRepository;
 use App\Models\User;
 use App\Support\Validation\AcademicDatePolicy;
@@ -99,6 +100,14 @@ class AsistenciaAcademicaService
             $fecha = $lockedAttendance?->fecha_asist?->format('Y-m-d')
                 ?? AcademicDatePolicy::todayString();
             $normalized = $data->withContext($grupo->id_prog, $tutorId)->withDate($fecha);
+            $sessionId = $lockedAttendance?->id_sesion ?? $data->sesionId;
+            if ($lockedAttendance?->id_sesion && $data->sesionId && $data->sesionId !== (int) $lockedAttendance->id_sesion) {
+                throw ValidationException::withMessages(['id_sesion' => 'El vínculo de la asistencia no se traslada a otra sesión.']);
+            }
+            if ($sessionId) {
+                $session = $this->sesionContexto($sessionId, $grupo->id_grupo);
+                $normalized = AsistenciaAcademicaData::fromArray([...$normalized->toArray(), 'id_sesion' => $sessionId, 'fecha_asist' => $session->inicio_at->setTimezone('America/La_Paz')->format('Y-m-d'), 'sesion_asist' => 'S-'.$sessionId]);
+            }
 
             $duplicate = AsistenciaAcademica::withTrashed()
                 ->where('id_grupo', $normalized->grupoId)
@@ -144,6 +153,11 @@ class AsistenciaAcademicaService
                 ]);
             }
 
+            if (! empty($data['id_sesion'])) {
+                $academicSession = $this->sesionContexto((int) $data['id_sesion'], $groupId);
+                $data['fecha_asist'] = $academicSession->inicio_at->setTimezone('America/La_Paz')->format('Y-m-d');
+                $data['sesion_asist'] = 'S-'.$academicSession->id_sesion;
+            }
             $records = collect($data['registros']);
             $postulanteIds = $records->pluck('id_post')->map(fn ($id) => (int) $id)->unique()->values();
             $allowedCount = $this->ambito->cantidadInscripcionesActivasPermitidas(
@@ -187,6 +201,7 @@ class AsistenciaAcademicaService
 
             return $records->map(function (array $record) use ($existing, $grupo, $groupId, $data, $session, $tutorId, $user): AsistenciaAcademica {
                 $attributes = [
+                    'id_sesion' => $data['id_sesion'] ?? null,
                     'id_prog' => $grupo->id_prog,
                     'id_grupo' => $groupId,
                     'id_post' => (int) $record['id_post'],
@@ -211,6 +226,16 @@ class AsistenciaAcademicaService
                 return AsistenciaAcademica::create($attributes);
             });
         });
+    }
+
+    private function sesionContexto(int $id, int $group): SesionAcademica
+    {
+        $session = SesionAcademica::lockForUpdate()->findOrFail($id);
+        if ($session->id_grupo !== $group || $session->inicio_at->isFuture()) {
+            throw ValidationException::withMessages(['id_sesion' => 'Sesión ajena al grupo o aún no iniciada.']);
+        }
+
+        return $session;
     }
 
     private function tutorPermitido(

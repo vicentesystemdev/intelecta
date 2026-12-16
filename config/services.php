@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'cat' => [
+        'url' => env('CAT_SERVICE_URL', 'http://127.0.0.1:8010'),
+        'token' => env('CAT_SERVICE_TOKEN'),
+        'connect_timeout' => 2,
+        'timeout' => 10,
+    ],
 ];

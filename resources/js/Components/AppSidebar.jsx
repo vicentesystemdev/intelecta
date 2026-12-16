@@ -69,6 +69,7 @@ const navigationGroups = [
             { label: 'Cobertura del banco', icon: BookCopy, href: '/banco-integridad', routeName: 'banco.integridad', permission: 'preguntas.ver' },
             { label: 'Banco de Preguntas', icon: FileQuestion, href: '/preguntas', routeName: 'preguntas.*', permission: 'preguntas.ver' },
             { label: 'Plantillas de Evaluación', icon: BookCopy, href: '/plantillas-evaluacion', routeName: 'plantillas-evaluacion.*', permission: 'plantillas.ver' },
+            { label: 'Seguimiento por materia', icon: ChartNoAxesCombined, href: '/academico/seguimiento', routeName: 'academico.*', permission: 'resultados.ver' },
             { label: 'Resultados Académicos', icon: ListChecks, href: '/admin/evaluaciones/resultados', routeName: 'admin.evaluaciones.resultados', permission: 'resultados.ver' },
         ],
     },

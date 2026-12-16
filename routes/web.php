@@ -28,6 +28,7 @@ use App\Http\Controllers\Institucional\RankingAcademicoController;
 use App\Http\Controllers\Institucional\SimulacroProgramadoController;
 use App\Http\Controllers\Institucional\TutorAcademicoController;
 use App\Http\Controllers\MateriaController;
+use App\Http\Controllers\PanelAcademicoController;
 use App\Http\Controllers\PlantillaEvaluacionController;
 use App\Http\Controllers\PostulanteController;
 use App\Http\Controllers\PreguntaController;
@@ -473,3 +474,11 @@ require __DIR__.'/auth.php';
 
 Route::middleware(['auth', 'verified', 'permission:preguntas.ver'])->get('/banco-integridad', [BancoIntegridadController::class, 'index'])->name('banco.integridad');
 Route::middleware(['auth', 'verified', 'permission:preguntas.editar'])->post('/alternativas/{alternativa}/clasificacion', [BancoIntegridadController::class, 'clasificar'])->name('distractores.clasificar');
+
+require __DIR__.'/cat.php';
+
+Route::middleware(['auth', 'verified', 'permission:resultados.ver', 'permission:asistencia.ver'])->group(function () {
+    Route::get('/academico/seguimiento', [PanelAcademicoController::class, 'index'])->name('academico.panel');
+    Route::post('/academico/sesiones', [PanelAcademicoController::class, 'sesion'])->middleware('permission:asistencia.crear')->name('academico.sesiones');
+    Route::get('/academico/seguimiento/exportar/{format}', [PanelAcademicoController::class, 'export'])->middleware('permission:reportes.ver')->name('academico.export');
+});

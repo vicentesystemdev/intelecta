@@ -29,6 +29,7 @@ class AsistenciaGrupoRequest extends NormalizedFormRequest
     {
         return [
             'id_prog' => ['nullable', 'integer', 'exists:programas_academicos,id_prog'],
+            'id_sesion' => ['nullable', 'integer', 'exists:sesiones_academicas,id_sesion'],
             'id_grupo' => ['required', 'integer', 'exists:grupos_academicos,id_grupo'],
             'id_tutor' => ['nullable', 'integer', 'exists:tutores_academicos,id_tutor'],
             'fecha_asist' => ['prohibited'],

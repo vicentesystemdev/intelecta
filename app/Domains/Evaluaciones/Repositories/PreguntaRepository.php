@@ -10,6 +10,7 @@ use App\Domains\Evaluaciones\Models\Tema;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class PreguntaRepository
@@ -164,6 +165,9 @@ class PreguntaRepository
             || DB::table('respuestas_evaluacion')->where('id_preg', $p->id_preg)->exists()
             || DB::table('plantilla_preguntas as pp')->join('evaluaciones_aplicadas as e', 'e.id_plantilla', '=', 'pp.id_plan')
                 ->where('pp.id_preg', $p->id_preg)->whereNull('e.estado_traza')->whereIn('e.estado_eval_apl', ['en_progreso', 'finalizada'])->exists();
+
+        $protected = $protected || (Schema::hasTable('instrumento_cat_preguntas')
+            && DB::table('instrumento_cat_preguntas')->where('id_preg', $p->id_preg)->exists());
 
         return $changed && ($protected || ! DB::table('pregunta_procedencias')->where('id_preg', $p->id_preg)->exists());
     }
