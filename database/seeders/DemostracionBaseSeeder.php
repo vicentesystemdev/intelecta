@@ -56,7 +56,7 @@ class DemostracionBaseSeeder extends Seeder
                 }
                 $plan = PlantillaEvaluacion::create(['nombre_plan' => 'DEMO '.$m->codigo_mat.' v1', 'duracion_minutos_plan' => 10, 'estado_plan' => 'activa']);
                 foreach ($ids as $order => $id) {
-                    $plan->preguntas()->attach($id, ['orden_pp' => $order + 1, 'puntaje_pp' => '1.00']);
+                    $plan->preguntas()->attach($id, ['orden_pp' => $order + 1, 'puntaje_pp' => '25.00']);
                 }
             }
             self::agregarPersonas(12);
