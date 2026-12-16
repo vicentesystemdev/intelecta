@@ -21,18 +21,27 @@ final class DistractorDescriptivoService
         $until = isset($filters['hasta']) ? CarbonImmutable::parse($filters['hasta'], 'America/La_Paz')->addDay()->utc()->format('Y-m-d H:i:s.u') : null;
         $evals = EvaluacionAplicada::where('estado_traza', 'FIJADA')->where('estado_eval_apl', 'finalizada')->whereIn('id_grupo_fijado', $groups)
             ->when($from, fn ($q) => $q->where('fecha_fin_eval_apl', '>=', $from))->when($until, fn ($q) => $q->where('fecha_fin_eval_apl', '<', $until))->get();
+        // Lecturas por lote: el número de consultas no crece por cada intento.
+        // La versión sigue incluyendo la composición completa, también en instrumentos mixtos.
+        $allAssignments = DB::table('evaluacion_preguntas_asignadas as a')->join('materias as m', 'm.id_mat', '=', 'a.id_mat_asignada')
+            ->whereIn('a.id_eval_apl', $evals->modelKeys())->orderBy('a.orden_asignado')->select('a.*', 'm.codigo_mat')->get();
+        $byEvaluation = $allAssignments->groupBy('id_eval_apl');
+        $responsesByEvaluation = DB::table('respuestas_evaluacion')->whereIn('id_eval_apl', $evals->modelKeys())->whereNull('deleted_at')->get()->groupBy('id_eval_apl');
+        $alternatives = DB::table('alternativas')->whereIn('id_preg', $allAssignments->where('codigo_mat', 'MAT')->pluck('id_preg')->unique())
+            ->orderBy('id_alt')->get()->groupBy('id_preg')->map(fn ($rows) => $rows->map(fn ($x) => (array) $x)->all());
         foreach ($evals as $e) {
-            $assignments = DB::table('evaluacion_preguntas_asignadas as a')->join('materias as m', 'm.id_mat', '=', 'a.id_mat_asignada')->where('a.id_eval_apl', $e->id_eval_apl)->where('m.codigo_mat', 'MAT')->get();
-            $responses = DB::table('respuestas_evaluacion')->where('id_eval_apl', $e->id_eval_apl)->whereNull('deleted_at')->get()->keyBy('id_preg');
+            $composition = $byEvaluation->get($e->id_eval_apl, collect());
+            $assignments = $composition->where('codigo_mat', 'MAT');
+            $responses = $responsesByEvaluation->get($e->id_eval_apl, collect())->keyBy('id_preg');
             // Huella exacta de asignación, independiente de ediciones posteriores de plantilla.
-            $version = hash('sha256', json_encode(DB::table('evaluacion_preguntas_asignadas')->where('id_eval_apl', $e->id_eval_apl)->orderBy('orden_asignado')->get(['id_preg', 'orden_asignado', 'puntaje_maximo_asignado'])->all()));
+            $version = hash('sha256', json_encode($composition->map(fn ($a) => (object) ['id_preg' => $a->id_preg, 'orden_asignado' => $a->orden_asignado, 'puntaje_maximo_asignado' => $a->puntaje_maximo_asignado])->values()->all()));
             foreach ($assignments as $a) {
-                $alts = DB::table('alternativas')->where('id_preg', $a->id_preg)->orderBy('id_alt')->get()->map(fn ($x) => (array) $x)->all();
+                $alts = $alternatives->get($a->id_preg, []);
                 $key = 'convencional:'.$e->id_prog_fijado.':'.$e->id_grupo_fijado.':'.$e->id_plantilla.':'.$version.':'.$a->id_preg;
                 $this->add($buckets, $key, 'convencional', 'Plantilla '.$e->id_plantilla.' · programa '.$e->id_prog_fijado.' / grupo '.$e->id_grupo_fijado, $version, $a->id_preg, $a->id_tem_asignado, $alts, $responses[$a->id_preg]->id_alt ?? null, $e->id_post, true);
             }
         }
-        $cat = IntentoCat::whereIn('estado', ['finalizada', 'vencida'])->when($from, fn ($q) => $q->where('finalizado_en', '>=', $from))->when($until, fn ($q) => $q->where('finalizado_en', '<', $until))->get();
+        $cat = IntentoCat::with('respuestas')->whereIn('estado', ['finalizada', 'vencida'])->when($from, fn ($q) => $q->where('finalizado_en', '>=', $from))->when($until, fn ($q) => $q->where('finalizado_en', '<', $until))->get();
         foreach ($cat as $e) {
             if (! in_array($e->snapshot['contexto']['id_grupo'] ?? null, $groups, true)) {
                 continue;

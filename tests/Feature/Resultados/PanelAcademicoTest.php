@@ -14,6 +14,7 @@ use App\Domains\Resultados\Services\EvaluacionAplicadaService;
 use App\Models\User;
 use Database\Seeders\DemostracionBaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Academico\HabilitacionPrecedenciasD06Test;
 use Tests\TestCase;
 
@@ -65,7 +66,13 @@ class PanelAcademicoTest extends TestCase
             $s->enviar($e, $post, new EnviarEvaluacionData([], null));
         }
         $admin = User::role('Administrador')->firstOrFail();
+        DB::enableQueryLog();
+        DB::flushQueryLog();
         $d = app(DistractorDescriptivoService::class)->calcular($admin);
+        $queries = collect(DB::getQueryLog())->pluck('query');
+        DB::disableQueryLog();
+        $this->assertSame(1, $queries->filter(fn ($sql) => str_contains($sql, 'evaluacion_preguntas_asignadas'))->count());
+        $this->assertSame(1, $queries->filter(fn ($sql) => str_contains($sql, 'respuestas_evaluacion'))->count());
         $one = collect($d['items'])->firstWhere('id_preg', $question->id_preg);
         $this->assertSame(3, $one['validas']);
         $this->assertTrue($one['empate']);
